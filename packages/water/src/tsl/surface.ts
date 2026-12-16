@@ -14,6 +14,7 @@ import {
   texture,
   uniform,
   varying,
+  varyingProperty,
   vec2,
   vec3,
   vec4,
@@ -96,6 +97,7 @@ export function surface(
     flow = uniform(new Vector2()),
     speed = uniform(0);
   const scale = uniform(1),
+    rain = uniform(0),
     amount = uniform(0),
     shelter = uniform(0),
     breath = uniform(0);
@@ -110,10 +112,14 @@ export function surface(
       .select(vec4(1, 128 / 255, 128 / 255, 1), map.sample(uv).level(float(0)));
   };
   const original = varying(initial);
+  // Reuse the displacement phase on Low. Keep one pipeline for live tier switches.
+  const vertexNormal = varyingProperty("vec3", "cozySwellNormal");
+  const full = uniform(1);
   material.positionNode = Fn(() => {
     const depth = sample(initial).r.mul(MAP_DEPTH_RANGE);
     const amp = swell.mul(smoothstep(fade.mul(0.1875), fade, depth));
     const p = vec3(positionGeometry.x, level, positionGeometry.z).toVar();
+    const normal = vec3(0, 1, 0).toVar();
     const dist = initial.sub(cameraPosition.xz).length();
     waves.a.forEach((a, i) => {
       const w = waves.b[i];
@@ -124,7 +130,10 @@ export function surface(
       const th = initial.dot(dir).mul(a.z).sub(clock.mul(w.x)).add(w.y);
       const lateral = dir.mul(A.mul(w.z).mul(th.cos()));
       p.addAssign(vec3(lateral.x, A.mul(th.sin()), lateral.y));
+      const slope = dir.mul(A.mul(a.z).mul(th.cos()));
+      normal.subAssign(vec3(slope.x, A.mul(a.z * w.z).mul(th.sin()), slope.y));
     });
+    vertexNormal.assign(normal);
     return p;
   })();
   material.fragmentNode = Fn(() => {
@@ -138,17 +147,21 @@ export function surface(
     const n0 = vec3(0, 1, 0).toVar();
     const amp = swell.mul(smoothstep(fade.mul(0.1875), fade, depth)).mul(1.5);
     const fp = p.fwidth();
-    waves.a.forEach((a, i) => {
-      const w = waves.b[i];
-      if (!w) return;
-      const dir = vec2(a.x, a.y),
-        len = 6.2831853 / a.z;
-      const A = amp
-        .mul(a.w * a.z)
-        .mul(smoothstep(len * 0.18, len * 0.45, fp.x.max(fp.y)).oneMinus());
-      const th = original.dot(dir).mul(a.z).sub(clock.mul(w.x)).add(w.y);
-      const slope = dir.mul(A.mul(th.cos()));
-      n0.subAssign(vec3(slope.x, A.mul(w.z).mul(th.sin()), slope.y));
+    If(full.greaterThan(0), () => {
+      waves.a.forEach((a, i) => {
+        const w = waves.b[i];
+        if (!w) return;
+        const dir = vec2(a.x, a.y),
+          len = 6.2831853 / a.z;
+        const A = amp
+          .mul(a.w * a.z)
+          .mul(smoothstep(len * 0.18, len * 0.45, fp.x.max(fp.y)).oneMinus());
+        const th = original.dot(dir).mul(a.z).sub(clock.mul(w.x)).add(w.y);
+        const slope = dir.mul(A.mul(th.cos()));
+        n0.subAssign(vec3(slope.x, A.mul(w.z).mul(th.sin()), slope.y));
+      });
+    }).Else(() => {
+      n0.assign(vertexNormal);
     });
     const bankUV = p.sub(vec2(rect.x, rect.y)).mul(vec2(rect.z, rect.w));
     const edge = bankUV.sub(0.5).abs();
@@ -199,11 +212,40 @@ export function surface(
     const shim = mask
       .mul(smoothstep(-0.12, 0.15, paws))
       .mul(amount.greaterThanEqual(0.001).select(1, 0));
-    const rough = amount
+    const rippleAmount = amount
       .mul(mask)
       .max(chop)
       .mul(mix(1, smoothstep(0.2, 3, depth), shelter));
-    const strength = rough.add(breath);
+    const strength = rippleAmount.add(breath);
+    // Two staggered grids. Skip the hash and wave profile for dry or distant water.
+    const rainK = rain.mul(smoothstep(35, 70, eye.length()).oneMinus());
+    const drops = vec3(0).toVar();
+    If(rainK.greaterThan(0.001), () => {
+      for (const i of [0, 1]) {
+        const g = p.div(0.85).add(vec2(i * 0.37, i * 0.61));
+        const id = g.floor().add(i * 17);
+        const h = vec3(id, id.x).mul(0.1031).fract();
+        const hash = h.add(h.dot(h.yzx.add(33.33)));
+        const seed = hash.x.add(hash.y).mul(hash.z).fract();
+        const centre = vec2(13.7, 71.3).mul(seed).fract().sub(0.5).mul(0.5);
+        const age = clock.mul(0.85).add(seed).fract();
+        const delta = g.fract().sub(0.5).sub(centre);
+        const radius = delta.length();
+        const offset = radius.sub(age.mul(0.42));
+        const life = age.oneMinus();
+        const x = offset.div(0.12);
+        const bump = x.mul(x).oneMinus().max(0);
+        const ring = offset
+          .mul(55)
+          .sin()
+          .mul(bump)
+          .mul(bump)
+          .mul(life)
+          .mul(life)
+          .mul(smoothstep(0.35, 0.5, radius).oneMinus());
+        drops.addAssign(vec3(delta.div(radius.max(0.001)).mul(ring), ring.abs()).mul(rainK));
+      }
+    });
     const wakeUV = p.sub(wakeRect.xy).div(wakeRect.z).add(0.5);
     const wk =
       host.wake === false
@@ -215,8 +257,10 @@ export function surface(
       phase.mul(2).sub(1).abs().mul(speed.greaterThan(0.001).select(1, 0)),
     )
       .mul(strength.mul(0.32))
+      .add(drops.xy.mul(0.6))
       .add(wk.xy)
       .add(bank.gb.mul(2).sub(1).mul(crest.mul(0.12)));
+    const rough = rippleAmount.add(rainK.mul(0.5)).add(wk.xy.length().mul(2)).saturate();
     const ns = n0.normalize();
     const n = ns.sub(vec3(slope.x, 0, slope.y)).normalize();
     const fresnel = pow(n.dot(V).max(0).add(rough.mul(0.14)).min(1).oneMinus(), 5)
@@ -300,7 +344,7 @@ export function surface(
     // water column scatters only the fraction absorbed on the return path.
     const column = exp(absorb.mul(depth.div(cosT.max(0.05)).add(depth)).negate()).oneMinus();
     const water = mix(
-      mix(body.mul(column), refl, F),
+      mix(body.mul(column), refl, F).add(horizon.rgb.mul(drops.z).mul(0.12)),
       mix(
         mix(under, under.mul(vec3(0.57, 1.18, 1.07)).add(body.mul(0.22)), clear),
         refl,
@@ -336,7 +380,7 @@ export function surface(
     const highlight = sun
       .mul(spec)
       .mul(glitter)
-      .mul(smoothstep(0.02, 0.12, strength.mul(0.4)))
+      .mul(smoothstep(0.02, 0.12, strength.mul(0.4).add(wk.xy.length().mul(0.3))))
       .mul(mapped.a)
       .mul(smoothstep(-0.02, 0.05, L.y));
     const coverage = bands.coverage(
@@ -400,6 +444,8 @@ export function surface(
       .set(Math.cos(fr), Math.sin(fr))
       .multiplyScalar(mappedFlow(host.shore) ? 0 : k.flowSpeed);
     scale.value = 3.5 * k.rippleScale;
+    full.value = sim.settings.full ? 1 : 0;
+    rain.value = k.rain;
     amount.value = d.ripple;
     chop.value = k.chop;
     paws.value = d.paws;

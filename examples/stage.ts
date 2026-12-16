@@ -57,7 +57,7 @@ export async function stage(
   const quality = document.querySelector("select");
   if (!quality) throw Error("Missing tier control");
   const toggle = document.createElement("button");
-  toggle.textContent = webgpu ? "Use WebGL2" : "Try WebGPU (preview)";
+  toggle.textContent = webgpu ? "Use WebGL2" : "Use WebGPU";
   toggle.onclick = () => {
     params.set("renderer", webgpu ? "webgl2" : "webgpu");
     params.set("tier", tier);
@@ -123,6 +123,7 @@ export async function stage(
     ? new (await import("cozywater/webgpu")).Water({ ...options, renderer })
     : new Water({ ...options, renderer });
   await water.ready;
+  if (params.has("rain")) water.look.rain = 1;
   // All tiers resolve opaque colour and depth before drawing water.
   const buffer = new T.WebGLRenderTarget(1, 1, { stencilBuffer: true, type: T.HalfFloatType });
   const present = new FullScreenQuad(new T.MeshBasicMaterial({ map: buffer.texture }));

@@ -2,8 +2,10 @@
 
 ## 0.2.0 (unreleased)
 
-- Added a preview of the separate `cozywater/webgpu` entry with TSL swell, ripples, depth colour, submerged geometry and shoreline foam. WebGL2 remains the default.
-- Shared simulation, sampling and wake history across both renderers. Added demo switches, fallback messaging and WebGPU smoke checks.
+- Added `cozywater/webgpu` for native three.js WebGPURenderer. The TSL surface includes swell, ripples, rain rings, depth colour, submerged objects, lighting, planar reflections and a wake field. WebGL2 remains the default.
+- Added `water.applyShore()` for wet sand, foam and wave run-up on opaque node materials.
+- Shared presets, flow, shore baking, queries, buoyancy and wake history between renderers.
+- Added renderer switches and fallback notices in all three demos, paired image comparisons, native smoke checks and per-pass GPU benchmarks.
 
 ## 0.1.0 (unreleased)
 

@@ -1,16 +1,16 @@
-# WebGPU preview for 0.2.0
+# Using WebGPU in CozyWater 0.2.0
 
-The development build provides a separate `cozywater/webgpu` entry for three.js r187. The published 0.1.0 release and the default `cozywater` entry use WebGL2. Keep the default entry for production while visual parity is being tested.
+The 0.2.0 development build provides a separate `cozywater/webgpu` entry for three.js r187. The published 0.1.0 release and the default `cozywater` entry use WebGL2.
 
 ## Run a demo
 
-Run `npm run build` and `npm run dev` in the workspace. Open the pond, lake or river and choose **Try WebGPU (preview)**. You can also append `?renderer=webgpu`. The page reloads to switch the canvas context. A notice identifies WebGL2 fallback if initialization fails or three.js selects its compatibility backend.
+Run `npm run build` and `npm run dev` in the workspace. Open the pond, lake or river and choose **Use WebGPU**. You can also append `?renderer=webgpu`. The page reloads to switch the canvas context. A notice identifies WebGL2 fallback if initialization fails or three.js selects its compatibility backend.
 
 For camera comparisons use `?probe&fixed&clean&hour=11` on each demo, then append `&renderer=webgpu`. Repeat with `hour=17.5`. Both lighting setups start from the same camera and run forty steps of 0.05 seconds before pausing. The demo uses two fixed lighting presets.
 
 For a repeatable comparison on the T1200 run `npm run smoke -- --compare --out=examples/dist/comparison` after building. It writes six PNG pairs with WebGL2 on the left and WebGPU on the right. The JSON file reports mean absolute RGB error on a 0 to 255 scale and the percentage of pixels where any channel differs by more than eight levels. The script also checks that both backends return identical CPU samples and wake history counts. For each hour, the command also saves six WebGPU frames named `runup-medium-<hour>-<index>.png` at 0.6 second intervals from 2 to 5 seconds. Copy the results elsewhere before rebuilding the demos.
 
-## Use the preview
+## Create a surface
 
 ```ts
 import * as THREE from "three/webgpu";
@@ -40,7 +40,7 @@ renderer.setAnimationLoop((now) => {
 });
 ```
 
-Call `water.dispose()` when removing the surface. The host owns the renderer. Use a standard perspective camera and render opaque depth-writing objects before the water mesh. The surface samples the linear scene colour and depth for submerged objects. Objects and the painted bed use one visibility function. Custom depth encodings and transparent objects are outside this preview.
+Call `water.dispose()` when removing the surface. The host owns the renderer. Use a standard perspective camera and render opaque depth-writing objects before the water mesh. The surface samples the linear scene colour and depth for submerged objects. Objects and the painted bed use one visibility function. Custom depth encodings and transparent objects are outside this transmission pass.
 
 ## What is shared
 
@@ -76,24 +76,33 @@ The default field covers a 64 m square. Set `wake: { window: 32, maxSources: 4 }
 
 Use `water.applyShore(sand)` on an opaque `MeshStandardNodeMaterial` for the lake or river bank. The TSL hook shares wave timing with the water, refracts a mapped surface and leaves broken foam and damp sand as the water retreats. See [Making a bank that gets wet](shore.md#webgpu-terrain) for setup and material ownership.
 
-## Preview limits
+## Quality and rain
 
-Rain and full tier tuning remain open. The WebGL2 shader injection hooks do not work on node materials.
+Pass `quality: "medium"` to the constructor or call `await water.setQuality("low")` at runtime. The host controls the drawing buffer. The demos set the pixel ratio to `tiers[tier].scale` and resize the renderer when changing tiers. Low reduces mirror and wake resolution, shortens shore run-up and skips scatter and bed caustics. Both backends compute swell normals per vertex on Low and per fragment on Medium and High. Use the shore hook above for node materials. WebGL2 shader injection requires GLSL materials.
+
+Set `water.look.rain = 1` after loading a preset to add rain rings, or use zero for a dry surface. Two overlapping grids perturb the normal and increase roughness. Rings fade between 35 and 70 metres from the camera. Rain leaves buoyancy and CPU queries unchanged.
+
+Append `&rain` to the fixed demo URL to inspect the effect. To record it, run `npm run smoke -- --compare --rain --out=examples/dist/rain`. Use separate output directories for dry runs and for `--tier=low` or `--tier=high` comparisons.
 
 ## Interactive water near the player (planned for 0.3.0)
 
-A small WebGPU compute simulation around the player will add interactive ripples, splashes and bow waves. Its edges will blend into the analytic surface. The 0.2.0 preview uses the wake render target described above.
+A small WebGPU compute simulation around the player will add interactive ripples, splashes and bow waves. Its edges will blend into the analytic surface. Version 0.2.0 uses the wake render target described above.
 
 ## Verification
 
 After building, run `npm test`, `npm run parity`, `npm run smoke` and `npm run smoke -- --webgpu`. On a native WebGPU device, `npm run parity -- --webgpu` also checks opaque geometry against the bed at matched depths and compares the raw wake textures for contacts, a curved trail and source removal. Local visual checks target windowed Chrome on an NVIDIA T1200. CI checks for a native adapter and reports a skip with visible fallback when the runner lacks one. CI smoke is not a benchmark. For the paired T1200 runs, see [startup, frame cadence and per-pass GPU time](demo-performance.md#webgpu-and-webgl2-demo-comparison-for-020).
 
-At Medium on the T1200, the mean absolute RGB differences in levels out of 255 were as follows. The comparison uses the full frame, including non-water pixels.
+### T1200 comparisons
 
-| Demo | 11:00 | 17:30 |
-|---|---:|---:|
-| Pond | 0.106 | 0.120 |
-| Lake shore | 0.129 | 0.131 |
-| River | 0.095 | 0.081 |
+Each cell gives mean absolute RGB error in levels out of 255 at 11:00 / 17:30. The comparison includes the entire frame, including land. The first three rows use dry weather.
 
-All 600 CPU probes matched. Repeating the six comparisons produced identical WebGPU images. The WebGL2 daylight lake and river captures differed from the earlier baseline by one level in 81 and 130 pixels respectively. The other four WebGL2 images matched exactly. In a second run the lake matched and the two river views differed from baseline by one level in 130 and 100 pixels. All six WebGPU images matched the first run again.
+| Tier | Pond | Lake shore | River | Largest share of pixels over eight levels in any channel |
+|---|---:|---:|---:|---:|
+| Low | 0.089 / 0.088 | 0.075 / 0.067 | 0.104 / 0.083 | 0.276% |
+| Medium | 0.054 / 0.055 | 0.054 / 0.043 | 0.092 / 0.075 | 0.131% |
+| High | 0.041 / 0.041 | 0.139 / 0.114 | 0.068 / 0.059 | 0.631% |
+| Medium with rain | 0.134 / 0.137 | 0.088 / 0.079 | 0.090 / 0.071 | 0.160% |
+
+All 2,400 paired CPU probes matched. The rain check also turns rain off while the pond is paused. At 11:00 the mean change was 5.260 levels on WebGL2 and 5.261 on WebGPU. At 17:30 it was 4.566 and 4.567 respectively.
+
+The first dry Medium run matched all six WebGL2 baseline images exactly. In the repeat, 55 pixels in the golden-hour lake image and 121 in the daylight river differed by one level. The other four matched. All six WebGPU images repeated exactly. The [performance measurements](demo-performance.md#webgpu-and-webgl2-demo-comparison-for-020) include the final WebGPU shader with rain set to zero.

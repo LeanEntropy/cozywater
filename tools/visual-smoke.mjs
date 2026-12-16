@@ -74,7 +74,13 @@ try {
       !ci && !measuring && !webgpu && out,
       "Use --compare --out=<directory> in windowed Chrome",
     );
-    await compareDemos(page, server.resolvedUrls.local[0], tier, out);
+    await compareDemos(
+      page,
+      server.resolvedUrls.local[0],
+      tier,
+      out,
+      process.argv.includes("--rain"),
+    );
     assert.deepEqual(issues, []);
   } else await smoke(page, issues);
 } finally {

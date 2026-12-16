@@ -170,21 +170,21 @@ All 18 runs averaged 59.96 fps with a 16.8 ms frame p95. The Medium WebGPU media
 | Pond Low | WebGL2 | 1.40 / 3.96 | 0.21 / 1.30 | 0.05 / 2.38 | 2.51 / 5.68 | 3 / 1,726 | 601 |
 | Lake shore Low | WebGL2 | 1.48 / 3.29 | 0.69 / 1.67 | 0.08 / 0.23 | 2.29 / 4.70 | 5 / 214,702 | 601 |
 | River Low | WebGL2 | 1.32 / 2.73 | 1.23 / 2.22 | 0.10 / 0.33 | 2.66 / 4.45 | 5 / 314,602 | 601 |
-| Pond Low | WebGPU | 1.51 / 3.87 | 0.07 / 0.13 | 0.00 / 0.07 | 1.57 / 4.00 | 3 / 1,725 | 601 |
-| Lake shore Low | WebGPU | 1.31 / 1.38 | 0.52 / 0.52 | 0.00 / 0.07 | 1.84 / 1.97 | 5 / 214,701 | 601 |
-| River Low | WebGPU | 0.72 / 1.05 | 0.39 / 1.11 | 0.07 / 0.07 | 1.18 / 2.16 | 5 / 314,601 | 601 |
+| Pond Low | WebGPU | 1.18 / 3.87 | 0.07 / 0.13 | 0.00 / 0.07 | 1.31 / 4.06 | 3 / 1,725 | 601 |
+| Lake shore Low | WebGPU | 1.25 / 2.56 | 0.46 / 0.52 | 0.00 / 0.07 | 1.77 / 3.01 | 5 / 214,701 | 601 |
+| River Low | WebGPU | 0.72 / 0.98 | 0.39 / 1.11 | 0.07 / 0.07 | 1.11 / 2.10 | 5 / 314,601 | 601 |
 | Pond Medium | WebGL2 | 3.09 / 4.72 | 0.26 / 1.26 | 0.10 / 2.09 | 3.74 / 6.14 | 3 / 1,726 | 601 |
 | Lake shore Medium | WebGL2 | 2.05 / 3.42 | 0.28 / 1.64 | 0.05 / 0.22 | 2.84 / 5.11 | 5 / 214,702 | 601 |
 | River Medium | WebGL2 | 1.44 / 2.62 | 0.38 / 1.59 | 0.10 / 0.45 | 1.94 / 4.51 | 5 / 314,602 | 601 |
-| Pond Medium | WebGPU | 2.69 / 3.47 | 0.07 / 0.13 | 0.07 / 0.07 | 2.75 / 3.60 | 3 / 1,725 | 601 |
-| Lake shore Medium | WebGPU | 2.29 / 2.56 | 0.20 / 0.26 | 0.07 / 0.07 | 2.49 / 3.15 | 5 / 214,701 | 601 |
-| River Medium | WebGPU | 1.70 / 1.77 | 0.39 / 0.46 | 0.07 / 0.13 | 2.16 / 2.29 | 5 / 314,601 | 601 |
+| Pond Medium | WebGPU | 2.88 / 3.74 | 0.07 / 0.13 | 0.07 / 0.07 | 3.01 / 3.87 | 3 / 1,725 | 601 |
+| Lake shore Medium | WebGPU | 2.36 / 3.21 | 0.20 / 0.26 | 0.07 / 0.07 | 2.62 / 3.47 | 5 / 214,701 | 601 |
+| River Medium | WebGPU | 1.77 / 1.84 | 0.39 / 0.46 | 0.07 / 0.13 | 2.29 / 2.36 | 5 / 314,601 | 601 |
 | Pond High | WebGL2 | 3.26 / 5.61 | 0.18 / 1.22 | 0.10 / 2.60 | 4.38 / 6.94 | 3 / 1,726 | 601 |
 | Lake shore High | WebGL2 | 3.59 / 4.05 | 0.33 / 1.41 | 0.08 / 0.11 | 4.02 / 5.71 | 5 / 214,702 | 601 |
 | River High | WebGL2 | 2.87 / 3.48 | 0.53 / 1.44 | 0.23 / 1.38 | 3.63 / 5.44 | 5 / 314,602 | 601 |
-| Pond High | WebGPU | 4.00 / 4.65 | 0.07 / 0.13 | 0.07 / 0.13 | 4.19 / 4.78 | 3 / 1,725 | 601 |
-| Lake shore High | WebGPU | 2.69 / 2.75 | 0.20 / 0.20 | 0.07 / 0.07 | 2.88 / 3.01 | 5 / 214,701 | 601 |
-| River High | WebGPU | 1.84 / 1.90 | 0.26 / 0.33 | 0.13 / 0.13 | 2.23 / 2.36 | 5 / 314,601 | 601 |
+| Pond High | WebGPU | 4.19 / 4.98 | 0.07 / 0.13 | 0.07 / 0.13 | 4.39 / 5.18 | 3 / 1,725 | 601 |
+| Lake shore High | WebGPU | 2.75 / 3.41 | 0.20 / 0.20 | 0.07 / 0.07 | 3.01 / 3.60 | 5 / 214,701 | 601 |
+| River High | WebGPU | 1.97 / 1.97 | 0.26 / 0.33 | 0.13 / 0.13 | 2.36 / 2.42 | 5 / 314,601 | 601 |
 
 ### Warm frames
 
@@ -195,21 +195,21 @@ The first window records requestAnimationFrame deltas in milliseconds for at lea
 | Pond Low | WebGL2 | 16.7 / 16.8 / 16.9 / 17 | 59.96 | 5 / 2,371 | 600 |
 | Lake shore Low | WebGL2 | 16.7 / 16.8 / 16.9 / 17.2 | 59.96 | 9 / 428,323 | 600 |
 | River Low | WebGL2 | 16.7 / 16.8 / 17 / 17.2 | 59.96 | 9 / 628,123 | 600 |
-| Pond Low | WebGPU | 16.7 / 16.8 / 17 / 17.4 | 59.96 | 5 / 2,370 | 600 |
-| Lake shore Low | WebGPU | 16.7 / 16.8 / 16.8 / 17 | 59.96 | 11 / 494,274 | 600 |
+| Pond Low | WebGPU | 16.7 / 16.8 / 16.9 / 17.3 | 59.96 | 5 / 2,370 | 600 |
+| Lake shore Low | WebGPU | 16.7 / 16.8 / 16.9 / 17 | 59.96 | 11 / 494,274 | 600 |
 | River Low | WebGPU | 16.7 / 16.8 / 16.9 / 17 | 59.96 | 11 / 894,234 | 600 |
 | Pond Medium | WebGL2 | 16.7 / 16.8 / 16.9 / 17.2 | 59.96 | 5 / 2,371 | 600 |
 | Lake shore Medium | WebGL2 | 16.7 / 16.8 / 16.9 / 17.1 | 59.96 | 9 / 428,323 | 600 |
 | River Medium | WebGL2 | 16.7 / 16.8 / 16.9 / 17.1 | 59.96 | 9 / 628,123 | 600 |
-| Pond Medium | WebGPU | 16.7 / 16.8 / 16.9 / 17 | 59.96 | 5 / 2,370 | 600 |
-| Lake shore Medium | WebGPU | 16.7 / 16.8 / 16.9 / 17.5 | 59.96 | 11 / 494,274 | 600 |
-| River Medium | WebGPU | 16.7 / 16.8 / 16.9 / 17.1 | 59.96 | 11 / 894,234 | 600 |
+| Pond Medium | WebGPU | 16.7 / 16.8 / 16.9 / 17.1 | 59.96 | 5 / 2,370 | 600 |
+| Lake shore Medium | WebGPU | 16.7 / 16.8 / 16.9 / 17.1 | 59.96 | 11 / 494,274 | 600 |
+| River Medium | WebGPU | 16.7 / 16.8 / 16.9 / 17 | 59.96 | 11 / 894,234 | 600 |
 | Pond High | WebGL2 | 16.7 / 16.8 / 16.9 / 17.2 | 59.96 | 5 / 2,371 | 600 |
 | Lake shore High | WebGL2 | 16.7 / 16.8 / 16.9 / 17.2 | 59.96 | 9 / 428,323 | 600 |
 | River High | WebGL2 | 16.7 / 16.8 / 16.9 / 17.1 | 59.96 | 9 / 628,123 | 600 |
 | Pond High | WebGPU | 16.7 / 16.8 / 16.9 / 17.1 | 59.96 | 5 / 2,370 | 600 |
-| Lake shore High | WebGPU | 16.7 / 16.8 / 16.9 / 17.1 | 59.96 | 11 / 494,274 | 600 |
-| River High | WebGPU | 16.7 / 16.8 / 16.9 / 17 | 59.96 | 11 / 894,234 | 600 |
+| Lake shore High | WebGPU | 16.7 / 16.8 / 16.9 / 17.2 | 59.96 | 11 / 494,274 | 600 |
+| River High | WebGPU | 16.7 / 16.8 / 16.9 / 17.1 | 59.96 | 11 / 894,234 | 600 |
 
 ### First frame and pipeline startup
 
@@ -220,21 +220,21 @@ One diagnostic observation per page, in milliseconds. Each API and tier starts i
 | Pond Low | WebGL2 | 3036.2 | 1009.9 | 354.0 | 488.4 | 8 / 4 |
 | Lake shore Low | WebGL2 | 1030.1 | 707.9 | 133.5 | 409.5 | 12 / 6 |
 | River Low | WebGL2 | 656.6 | 285.0 | 129.3 | 6.6 | 12 / 6 |
-| Pond Low | WebGPU | 3341.9 | 917.0 | 0.3 | 0.4 | 9 / 8 |
-| Lake shore Low | WebGPU | 869.8 | 234.0 | 0.9 | 0.5 | 13 / 11 |
-| River Low | WebGPU | 840.9 | 294.8 | 0.7 | 0.5 | 13 / 11 |
+| Pond Low | WebGPU | 2474.0 | 647.2 | 0.4 | 0.3 | 9 / 8 |
+| Lake shore Low | WebGPU | 906.5 | 289.1 | 0.7 | 0.4 | 13 / 11 |
+| River Low | WebGPU | 839.6 | 285.8 | 0.3 | 0.4 | 13 / 11 |
 | Pond Medium | WebGL2 | 2155.7 | 739.2 | 211.1 | 407.7 | 8 / 4 |
 | Lake shore Medium | WebGL2 | 1140.1 | 772.3 | 136.9 | 463.8 | 12 / 6 |
 | River Medium | WebGL2 | 770.2 | 351.9 | 158.1 | 8.0 | 12 / 6 |
-| Pond Medium | WebGPU | 3392.3 | 784.9 | 0.5 | 0.6 | 9 / 8 |
-| Lake shore Medium | WebGPU | 969.5 | 298.8 | 0.6 | 0.2 | 13 / 11 |
-| River Medium | WebGPU | 960.3 | 308.7 | 0.7 | 0.4 | 13 / 11 |
+| Pond Medium | WebGPU | 2994.9 | 968.7 | 0.6 | 0.4 | 9 / 8 |
+| Lake shore Medium | WebGPU | 928.4 | 287.8 | 0.7 | 0.7 | 13 / 11 |
+| River Medium | WebGPU | 829.5 | 213.9 | 0.6 | 0.3 | 13 / 11 |
 | Pond High | WebGL2 | 2280.5 | 797.6 | 246.7 | 414.5 | 8 / 4 |
 | Lake shore High | WebGL2 | 1135.2 | 778.5 | 160.2 | 445.0 | 12 / 6 |
 | River High | WebGL2 | 809.8 | 368.8 | 185.3 | 9.0 | 12 / 6 |
-| Pond High | WebGPU | 2989.3 | 824.1 | 0.5 | 0.6 | 9 / 8 |
-| Lake shore High | WebGPU | 954.1 | 309.0 | 0.3 | 0.3 | 13 / 11 |
-| River High | WebGPU | 1013.3 | 308.7 | 0.5 | 0.3 | 13 / 11 |
+| Pond High | WebGPU | 2214.8 | 576.1 | 0.5 | 0.2 | 9 / 8 |
+| Lake shore High | WebGPU | 967.9 | 301.9 | 0.9 | 0.5 | 13 / 11 |
+| River High | WebGPU | 937.3 | 299.6 | 0.5 | 0.7 | 13 / 11 |
 
 ### Reproduce the paired runs
 

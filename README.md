@@ -9,7 +9,7 @@
   <a href="https://github.com/LeanEntropy/cozywater/blob/main/LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue?style=flat-square"></a>
   <a href="https://threejs.org"><img alt="three.js r187+" src="https://img.shields.io/badge/three.js-r187%2B-000000?style=flat-square&logo=threedotjs&logoColor=white"></a>
   <img alt="WebGL2" src="https://img.shields.io/badge/WebGL2-ready-990000?style=flat-square&logo=webgl&logoColor=white">
-  <img alt="WebGPU planned" src="https://img.shields.io/badge/WebGPU-0.2.0-lightgrey?style=flat-square">
+  <img alt="WebGPU supported in 0.2.0" src="https://img.shields.io/badge/WebGPU-0.2.0-blue?style=flat-square">
   <a href="https://github.com/LeanEntropy/cozywater/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/LeanEntropy/cozywater/ci.yml?branch=main&style=flat-square&label=CI"></a>
   <a href="https://github.com/LeanEntropy/cozywater/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/LeanEntropy/cozywater?style=flat-square"></a>
 </p>
@@ -132,6 +132,21 @@ water.setPreset("river", { blend: 4 });   // fade to a river look over 4 seconds
 
 Call `water.dispose()` when you tear the scene down.
 
+### Using WebGPU
+
+In 0.2.0, use [the WebGPU entry](docs/webgpu-roadmap.md) with a native adapter. Keep the update loop above.
+
+```js
+import { WebGPURenderer } from "three/webgpu";
+import { Water } from "cozywater/webgpu";
+
+const renderer = new WebGPURenderer();
+await renderer.init();
+if (!renderer.backend.isWebGPUBackend) throw new Error("Native WebGPU required");
+const water = new Water({ renderer, scene, camera, bounds: { size: 128 }, preset: "lake" });
+await water.ready;
+```
+
 ## 📚 Documentation
 
 | Guide | What it covers |
@@ -149,7 +164,7 @@ Call `water.dispose()` when you tear the scene down.
 | | |
 |:--|:--|
 | WebGL2 | ✅ Supported |
-| WebGPU | 🚧 Planned for 0.2.0 |
+| WebGPU | Supported in 0.2.0 via `cozywater/webgpu` |
 | three.js | ✅ r187 to r199 |
 | Desktop browsers | ✅ Tested in Chrome and Edge. Other WebGL2 browsers should work but are untested |
 | Mobile | ⚠️ Untested. Use the `low` tier |
@@ -163,9 +178,9 @@ Measured on an **NVIDIA T1200 Laptop GPU** (driver 610.60, Chrome 158, 1920×108
 | Pond (WebGL2) | 2.51 / 5.68 ms | 3.74 / 6.14 ms | 4.38 / 6.94 ms |
 | Lake shore (WebGL2) | 2.29 / 4.70 ms | 2.84 / 5.11 ms | 4.02 / 5.71 ms |
 | River (WebGL2) | 2.66 / 4.45 ms | 1.94 / 4.51 ms | 3.63 / 5.44 ms |
-| Pond (WebGPU) | 1.57 / 4.00 ms | 2.75 / 3.60 ms | 4.19 / 4.78 ms |
-| Lake shore (WebGPU) | 1.84 / 1.97 ms | 2.49 / 3.15 ms | 2.88 / 3.01 ms |
-| River (WebGPU) | 1.18 / 2.16 ms | 2.16 / 2.29 ms | 2.23 / 2.36 ms |
+| Pond (WebGPU) | 1.31 / 4.06 ms | 3.01 / 3.87 ms | 4.39 / 5.18 ms |
+| Lake shore (WebGPU) | 1.77 / 3.01 ms | 2.62 / 3.47 ms | 3.01 / 3.60 ms |
+| River (WebGPU) | 1.11 / 2.10 ms | 2.29 / 2.36 ms | 2.36 / 2.42 ms |
 | **CozyRaft (full game)** | **1.30 / 3.14 ms** | **1.67 / 2.99 ms** | **4.39 / 6.17 ms** |
 | Submerged objects, added surface cost in CozyRaft | +0.12 / +0.37 ms | +0.25 to +0.33 / +0.20 to +0.36 ms | +0.03 to +0.34 / +0.22 ms |
 
@@ -187,7 +202,7 @@ The full breakdown (surface, reflections, wake, draw calls, triangles, frame tim
 - [x] Host lighting and time-of-day sync
 - [x] Objects visible below the surface in clear water
 - [ ] npm release
-- [ ] WebGPU backend with TSL (0.2.0)
+- [x] WebGPU backend with TSL (0.2.0)
 - [ ] Interactive water near the player: a small simulated patch (WebGPU compute) for ripples, splashes and bow waves, blended over the analytic surface (0.3.0)
 - [ ] Live demo page
 

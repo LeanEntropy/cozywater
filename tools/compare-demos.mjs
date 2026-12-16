@@ -5,12 +5,13 @@ import { resolve } from "node:path";
 export const demos = ["pond-floating-box", "lake-shore-sdf", "river"];
 
 // Compare displayed sRGB samples, including tone mapping, at identical poses.
-export async function compareDemos(page, base, tier, out) {
+export async function compareDemos(page, base, tier, out, rain = false) {
   mkdirSync(out, { recursive: true });
   const rows = [];
   for (const name of demos) {
     for (const hour of [11, 17.5]) {
       const images = [];
+      const rainDelta = {};
       let reference;
       for (const backend of ["webgl2", "webgpu"]) {
         const url = new URL(`${name}/`, base);
@@ -23,6 +24,7 @@ export async function compareDemos(page, base, tier, out) {
           hour,
           renderer: backend,
         });
+        if (rain) url.searchParams.set("rain", "");
         await page.goto(url.href);
         await page.waitForFunction(() => window.demo?.water.debugState().time >= 2);
         await page.evaluate(
@@ -59,6 +61,17 @@ export async function compareDemos(page, base, tier, out) {
         }
         const frame = await page.screenshot();
         images.push(frame.toString("base64"));
+        if (rain && name === "pond-floating-box") {
+          // The scene is paused. Only changing the live rain control should move pixels.
+          await page.evaluate(async () => {
+            window.demo.water.look.rain = 0;
+            await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+          });
+          const dry = await page.screenshot();
+          const change = await page.evaluate(pair, [images.at(-1), dry.toString("base64")]);
+          assert(change.mae > 0.1, `${backend} pond did not respond to rain`);
+          rainDelta[backend] = change.mae;
+        }
         if (name === "lake-shore-sdf" && backend === "webgpu") {
           // Six fixed poses spanning three seconds of the 3.4 s lake wave.
           for (let i = 0; i < 6; i++) {
@@ -79,7 +92,7 @@ export async function compareDemos(page, base, tier, out) {
       const { png, mae, pctOver8 } = await page.evaluate(pair, images);
       const file = `${[name, tier, hour].join("-")}.png`;
       writeFileSync(resolve(out, file), Buffer.from(png, "base64"));
-      const row = { name, hour, tier, file, mae, pctOver8 };
+      const row = { name, hour, tier, rain, rainDelta, file, mae, pctOver8 };
       rows.push(row);
       console.log(row);
     }
