@@ -2,6 +2,7 @@ import * as T from "three";
 import type { decodeBake } from "./bake/index.js";
 import type { WaterLook } from "./core/params.js";
 import { WaterQueries } from "./core/queries.js";
+import { QuerySurface } from "./core/querySurface.js";
 import type { MapRect } from "./core/waterMap.js";
 import { applyBed, DEFAULT_BED, makeBedUniforms } from "./webgl2/bed.js";
 import { addDepthFoam } from "./webgl2/depthFoam.js";
@@ -45,7 +46,7 @@ interface SurfaceSettings {
   absorption: number;
 }
 
-export class WaterRenderer {
+export class WaterRenderer extends QuerySurface {
   protected disposed = false;
   protected maps?: ReturnType<typeof decodeBake>;
   readonly queries: WaterQueries;
@@ -53,24 +54,6 @@ export class WaterRenderer {
   readonly addWakeSource: WakeSources["addWakeSource"];
   addBody(body: import("./core/waterAt").WaterBody) {
     return this.queries.addBody(body);
-  }
-  sample(x: number, z: number) {
-    return this.queries.sample(x, z);
-  }
-  heightAt(x: number, z: number) {
-    return this.queries.heightAt(x, z);
-  }
-  depthAt(x: number, z: number) {
-    return this.queries.depthAt(x, z);
-  }
-  normalAt(x: number, z: number, out?: T.Vector3) {
-    return this.queries.normalAt(x, z, out);
-  }
-  velocityAt(x: number, z: number, out?: T.Vector2) {
-    return this.queries.velocityAt(x, z, out);
-  }
-  shoreDistanceAt(x: number, z: number) {
-    return this.queries.shoreDistanceAt(x, z);
   }
   readonly mesh: T.Mesh<T.BufferGeometry, WaterMaterial>;
   readonly reflection: PlanarReflection;
@@ -80,6 +63,7 @@ export class WaterRenderer {
   private cycles = 0;
   protected readonly options: RenderOptions;
   constructor(options: RenderOptions) {
+    super();
     this.options = options;
     const { reflection, shore, controls } = options;
     this.reflection = new PlanarReflection(1, true, reflection.layers, reflection.detailLayer);

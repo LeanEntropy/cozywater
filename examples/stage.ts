@@ -17,10 +17,32 @@ export async function stage(
   const requested = params.get("tier");
   let tier: Tier =
     requested === "low" || requested === "high" || requested === "ultra" ? requested : "medium";
-  const renderer = new T.WebGLRenderer();
-  const gl = renderer.getContext();
-  const ext = gl.getExtension("WEBGL_debug_renderer_info");
-  const gpu = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : "unknown";
+  const requestedGPU = params.get("renderer") === "webgpu";
+  async function device() {
+    try {
+      const { WebGPURenderer } = await import("three/webgpu");
+      const renderer = new WebGPURenderer({ powerPreference: "high-performance" });
+      await renderer.init();
+      if ("isWebGPUBackend" in renderer.backend && renderer.backend.isWebGPUBackend)
+        return renderer;
+      renderer.dispose();
+    } catch (error) {
+      console.warn("WebGPU unavailable", error);
+    }
+    const note = document.createElement("strong");
+    note.textContent = "WebGPU unavailable. Using WebGL2.";
+    document.querySelector("h1")?.after(note);
+    return null;
+  }
+  const webgpu = requestedGPU ? await device() : null;
+  const renderer = webgpu ?? new T.WebGLRenderer();
+  const webgl = renderer instanceof T.WebGLRenderer ? renderer : null;
+  // The hardware probe also checks the WebGL adapter on comparison runs.
+  const gl =
+    webgl?.getContext() ??
+    (params.has("hardware") ? document.createElement("canvas").getContext("webgl2") : null);
+  const ext = gl?.getExtension("WEBGL_debug_renderer_info");
+  const gpu = gl && ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : "unknown";
   if (params.has("hardware") && !/NVIDIA.*T1200/i.test(gpu)) throw Error(gpu);
   renderer.info.autoReset = false;
   document.body.append(renderer.domElement);
@@ -34,6 +56,14 @@ export async function stage(
   const [pause, reset] = document.querySelectorAll("button");
   const quality = document.querySelector("select");
   if (!quality) throw Error("Missing tier control");
+  const toggle = document.createElement("button");
+  toggle.textContent = webgpu ? "Use WebGL2" : "Try WebGPU (preview)";
+  toggle.onclick = () => {
+    params.set("renderer", webgpu ? "webgl2" : "webgpu");
+    params.set("tier", tier);
+    location.search = params.toString();
+  };
+  quality.after(toggle);
   quality.selectedIndex = Object.keys(tiers).indexOf(tier);
   const scene = new T.Scene();
   scene.background = new T.Color("#89bed5");
@@ -42,8 +72,10 @@ export async function stage(
   sun.position.set(10, 10, -18);
   if (shore) {
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.autoUpdate = false;
-    renderer.shadowMap.needsUpdate = true;
+    if (webgl) {
+      webgl.shadowMap.autoUpdate = false;
+      webgl.shadowMap.needsUpdate = true;
+    }
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
     Object.assign(sun.shadow.camera, {
@@ -58,6 +90,15 @@ export async function stage(
     sun.shadow.camera.updateProjectionMatrix();
   }
   scene.add(sun, new T.HemisphereLight("#d1e7ff", "#ffdaa3", 1.95));
+  if (params.get("hour") === "17.5") {
+    sun.color.set("#ffad60");
+    sun.position.set(8, 4, -18);
+    scene.background.set("#e99765");
+    scene.fog.color.set("#ffbd87");
+    scene.traverse((light) => {
+      if (light instanceof T.HemisphereLight) light.intensity = 1.1;
+    });
+  }
   const camera = new T.PerspectiveCamera(43, innerWidth / innerHeight, 0.08, 320);
   camera.position.set(...eye);
   const controls = new OrbitControls(camera, renderer.domElement);
@@ -69,8 +110,7 @@ export async function stage(
   controls.update();
   controls.saveState();
   reset.onclick = () => controls.reset();
-  const water = new Water({
-    renderer,
+  const options: Omit<WaterOptions, "renderer"> = {
     scene,
     camera,
     bounds: { size: 128 },
@@ -78,7 +118,10 @@ export async function stage(
     quality: tier,
     shore,
     wake: { window: 32 },
-  });
+  };
+  const water = !(renderer instanceof T.WebGLRenderer)
+    ? new (await import("cozywater/webgpu")).Water({ ...options, renderer })
+    : new Water({ ...options, renderer });
   await water.ready;
   // All tiers resolve opaque colour and depth before drawing water.
   const buffer = new T.WebGLRenderTarget(1, 1, { stencilBuffer: true, type: T.HalfFloatType });
@@ -88,7 +131,7 @@ export async function stage(
     camera.updateProjectionMatrix();
     renderer.setPixelRatio(tiers[tier].scale);
     renderer.setSize(innerWidth, innerHeight, false);
-    buffer.setSize(gl.drawingBufferWidth, gl.drawingBufferHeight);
+    if (webgl && gl) buffer.setSize(gl.drawingBufferWidth, gl.drawingBufferHeight);
     await water.setQuality(tier);
   }
   await resize();
@@ -119,21 +162,33 @@ export async function stage(
       renderer.info.reset();
       if (!paused) move(time, dt);
       water.update(dt);
-      renderer.setRenderTarget(buffer);
-      renderer.render(scene, camera);
-      renderer.setRenderTarget(null);
-      present.render(renderer);
+      if (webgpu) webgpu.render(scene, camera);
+      else if (webgl) {
+        webgl.setRenderTarget(buffer);
+        webgl.render(scene, camera);
+        webgl.setRenderTarget(null);
+        present.render(webgl);
+      }
       probe.after?.();
       requestAnimationFrame(frame);
     }
     if (params.has("probe"))
       Object.assign(window, { demo: { water, renderer, scene, camera, gpu, buffer, probe } });
+    if (params.has("fixed") && params.has("probe")) {
+      // Deterministic integration for both floating poses and wake history.
+      for (let i = 0; i < 40; i++) {
+        move((i + 1) * 0.05, 0.05);
+        water.update(0.05);
+      }
+      time = 2;
+      paused = true;
+    }
     frame(last);
     if (params.has("probe")) {
       const bench = window as Window & {
         finishCold?: (gl: WebGLRenderingContext, start: number) => void;
       };
-      bench.finishCold?.(gl, last);
+      if (gl && webgl) bench.finishCold?.(gl, last);
     }
   }
   return { scene, water, start };

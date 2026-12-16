@@ -1,20 +1,20 @@
 import * as T from "three";
-import DistanceWorker from "./bake/distance.worker?worker&inline";
-import { type BakeOptions, loadWaterMaps } from "./bake/index.js";
+import type { WaterBackend } from "./core/backend.js";
 import { deriveCalm } from "./core/params.js";
 import {
-  blendPreset,
   calmAt,
   type Preset,
   type PresetInput,
   type QualitySettings,
   quality,
-  resolvePreset,
   type Tier,
 } from "./core/presets.js";
-import { WaterQueries } from "./core/queries.js";
+import { type HostOptions, mappedFlow, Simulation } from "./core/simulation.js";
+
+export type { ShoreOptions } from "./core/simulation.js";
+
 import type { WaterBody } from "./core/waterAt.js";
-import { MAP_DEPTH_RANGE, type MapRect } from "./core/waterMap.js";
+import { MAP_DEPTH_RANGE } from "./core/waterMap.js";
 import { WaterRenderer } from "./renderer.js";
 import { inject, type WaterHook } from "./webgl2/hooks.js";
 import { BodyLayers } from "./webgl2/layers.js";
@@ -23,79 +23,11 @@ import { SceneSources } from "./webgl2/sceneSources.js";
 import { createShore } from "./webgl2/swash.js";
 import type { WaterEnv } from "./webgl2/waterMaterial.js";
 
-export interface ShoreOptions extends Omit<BakeOptions, "level" | "density"> {
-  waveBands?: false | { period?: number; reach?: number; crowding?: number; amplitude?: number };
-  incidence?: number;
-  setPeriod?: number;
-  variation?: number;
-  swash?: false | { height?: number; lace?: boolean };
-  foam?: false | { waterline?: number; rings?: number; streaks?: number; erosion?: number };
-  ramp?: { sheet?: string; shallow?: string; deep?: string; shelf?: number };
-}
-export interface WaterOptions {
+export interface WaterOptions extends HostOptions {
   renderer: T.WebGLRenderer;
-  scene: T.Scene;
-  camera: T.PerspectiveCamera;
-  bounds: MapRect | { size: number };
-  level?: number;
-  quality?: Tier | Partial<QualitySettings>;
-  preset?: PresetInput;
-  shore?: ShoreOptions;
-  reflection?:
-    | false
-    | { layers?: number[]; detailLayer?: number; scale?: number; onBegin?(): void; onEnd?(): void };
-  wake?: false | { window?: number; maxSources?: number };
-  environment?: Partial<WaterEnv> | "auto";
   fogChunk?: string;
 }
-
-function configure(input: PresetInput, opts: ShoreOptions, base?: Preset) {
-  const look = resolvePreset(input, base);
-  const { waveBands, swash, foam, ramp } = opts;
-  const s = look.shore;
-  if (waveBands === false) s.amplitude = 0;
-  else Object.assign(s, waveBands);
-  s.incidence = opts.incidence ?? s.incidence;
-  s.setPeriod = opts.setPeriod ?? s.setPeriod;
-  s.variation = opts.variation ?? s.variation;
-  s.run = swash === false ? 0 : (swash?.height ?? s.run);
-  if (foam === false) {
-    s.rings = s.streaks = look.shoreFoam = 0;
-  } else {
-    s.rings = foam?.rings ?? s.rings;
-    s.streaks = foam?.streaks ?? s.streaks;
-    s.erosion = foam?.erosion ?? s.erosion;
-    look.shoreFoam = foam?.waterline ?? look.shoreFoam;
-  }
-  s.shelf = ramp?.shelf ?? s.shelf;
-  look.shallow = ramp?.shallow ?? look.shallow;
-  look.deep = ramp?.deep ?? look.deep;
-  if (opts.flow) look.flowSpeed = opts.flowScale ?? 2;
-  if (s.streaks < 0 || s.run < 0 || s.rings < 0 || s.crowding < 0)
-    throw Error("Invalid shore settings");
-  return resolvePreset(look);
-}
-function mappedFlow(shore?: ShoreOptions) {
-  return Boolean(shore?.flow || (shore?.source && "baked" in shore.source));
-}
-// Constant currents follow the live direction knob without a terrain rebake.
-class SurfaceQueries extends WaterQueries {
-  direction: (() => [number, number]) | undefined;
-  override addBody(body: WaterBody) {
-    return super.addBody(
-      body.id === "water" && this.direction ? { ...body, flowAt: this.direction } : body,
-    );
-  }
-}
-function bakeOptions(host: WaterOptions, q: QualitySettings): BakeOptions {
-  const shore = host.shore ?? {};
-  const options: BakeOptions = { ...shore, level: host.level ?? 0, density: q.density };
-  if (shore.flow) options.flowScale = shore.flowScale ?? 2;
-  if (!options.worker && typeof Worker !== "undefined") options.worker = () => new DistanceWorker();
-  return options;
-}
-
-export class Water extends WaterRenderer {
+export class Water extends WaterRenderer implements WaterBackend {
   readonly look: Preset;
   private readonly host: WaterOptions;
   private readonly settings: QualitySettings;
@@ -105,49 +37,34 @@ export class Water extends WaterRenderer {
   private readonly foam = { value: new T.Vector3() };
   private readonly sheet = { value: new T.Color() };
   private readonly white = new T.Color();
-  private time = 0;
+
   private readonly layers: BodyLayers;
   private readonly sources: SceneSources;
   private mapVersion = 0;
   private activeDensity: number;
   private shoreWhite = 0;
   private environment: Partial<WaterEnv>;
-  private transition?: { from: Preset; to: Preset; duration: number; elapsed: number } | undefined;
-
+  private readonly simulation: Simulation;
   constructor(host: WaterOptions) {
-    const { bounds: b, scene, level = 0, shore = {}, reflection = {}, wake = {} } = host;
-    const bounds =
-      "size" in b ? { x0: -b.size / 2, z0: -b.size / 2, sizeX: b.size, sizeZ: b.size } : b;
-    const look = configure(host.preset ?? "lake", shore);
-    const q = quality(host.quality);
+    const { scene, level = 0, reflection = {}, wake = {} } = host;
+    const simulation = new Simulation(host);
+    const { bounds, look, queries, settings: q } = simulation;
     const mirror = reflection || {};
     const field = wake || {};
-    const queries = new SurfaceQueries({
-      id: "water",
-      priority: 0,
-      level,
-      flowSpeed: () => look.flowSpeed,
-      swellAmp: () => deriveCalm(calmAt(look, this.time)).swell * look.swell,
-      swellFade: () => [look.swellDepth * 0.1875, look.swellDepth],
-    });
-    if (!mappedFlow(shore))
-      queries.direction = () => {
-        const angle = T.MathUtils.degToRad(look.flowDirDeg);
-        return [Math.cos(angle), Math.sin(angle)];
-      };
     const sources = new SceneSources(q.wake, field.window, field.maxSources);
     super({
       bounds,
       queries,
       sources,
       shore: createShore(bounds),
-      map: loadWaterMaps(bounds, bakeOptions(host, q)),
+      map: simulation.load(),
       ...(host.fogChunk !== undefined ? { fogChunk: host.fogChunk } : {}),
       reflection: { width: q.mirror, layers: mirror.layers ?? [0], ...mirror },
       controls: { wakeGain: { value: 1 }, showWake: { value: false } },
       depthFoam: () => q.contactFoam,
     });
     this.host = host;
+    this.simulation = simulation;
     this.sources = sources;
     this.layers = new BodyLayers(this.mesh, queries, bounds);
     this.activeDensity = q.density;
@@ -191,7 +108,7 @@ export class Water extends WaterRenderer {
     await this.ready;
     if (this.disposed || version !== this.mapVersion) return;
     const { bounds, shore } = this.options;
-    const next = await loadWaterMaps(bounds, bakeOptions(this.host, q));
+    const next = await this.simulation.load();
     if (this.disposed || version !== this.mapVersion) {
       next.dispose();
       return;
@@ -216,13 +133,8 @@ export class Water extends WaterRenderer {
     this.options.sources.field.target.setSize(q.wake, q.wake);
     this.mesh.material.setDetail(q.full ? "full" : "low");
   }
-  setPreset(preset: PresetInput, { blend = 0 } = {}) {
-    const target = configure(preset, this.host.shore ?? {}, this.look);
-    this.transition =
-      blend > 0
-        ? { from: resolvePreset(this.look), to: target, duration: blend, elapsed: 0 }
-        : undefined;
-    if (!this.transition) Object.assign(this.look, target);
+  setPreset(preset: PresetInput, options?: { blend?: number }) {
+    this.simulation.setPreset(preset, options);
   }
   setEnvironment(env: Partial<WaterEnv> | "auto") {
     this.shoreWhite = 0;
@@ -235,7 +147,7 @@ export class Water extends WaterRenderer {
   }
   private updateSurface() {
     const { shore = {} } = this.host;
-    const { look, settings: q, time: t } = this;
+    const { look, settings: q, time: t } = this.simulation;
     const s = look.shore;
     const calm = calmAt(look, t);
     this.setSurface({ ...look, calm }, t, {
@@ -273,19 +185,7 @@ export class Water extends WaterRenderer {
   /** Call once before the host renders. Offscreen passes never run inside a mirror draw. */
   update(dt: number) {
     if (this.disposed) throw Error("Water disposed");
-    if (!Number.isFinite(dt) || dt < 0) throw Error("Expected non-negative seconds");
-    if (!this.queries.ready) return;
-    this.time += dt;
-    const transition = this.transition;
-    if (transition) {
-      transition.elapsed += dt;
-      const k = transition.elapsed / transition.duration;
-      Object.assign(
-        this.look,
-        k >= 1 ? transition.to : blendPreset(transition.from, transition.to, k),
-      );
-      if (k >= 1) this.transition = undefined;
-    }
+    if (!this.simulation.advance(dt)) return;
     const { renderer, scene, camera, reflection, wake } = this.host;
     camera.updateWorldMatrix(true, false);
     const { x, z } = camera.position;
@@ -295,7 +195,7 @@ export class Water extends WaterRenderer {
     this.options.shore.contacts.updateContacts(x, z, this.activeDensity, () => {});
     const focus = wake === false ? camera.position : this.sources.focus(camera.position);
     if (wake !== false)
-      this.sources.update(focus.x, focus.z, this.time, (a, b) => {
+      this.sources.update(focus.x, focus.z, this.simulation.time, (a, b) => {
         const v = this.sample(a, b);
         return { x: v.flowX, z: v.flowZ };
       });
@@ -305,7 +205,7 @@ export class Water extends WaterRenderer {
       camera,
       focus.x,
       focus.z,
-      this.time,
+      this.simulation.time,
       { mirror: reflection !== false, field: wake !== false },
       () => {},
     );
@@ -346,7 +246,7 @@ export class Water extends WaterRenderer {
   }
   debugState() {
     return {
-      time: this.time,
+      time: this.simulation.time,
       ready: this.queries.ready,
       bodies: this.layers.count + 1,
       shoreWidth: this.maps?.shore.image.width,

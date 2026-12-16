@@ -27,4 +27,5 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run parity -- --ci
       - run: npm run smoke -- --ci
+      - run: npm run smoke -- --ci --webgpu
       - run: npm pack --workspace cozywater --dry-run

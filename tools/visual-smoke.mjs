@@ -5,9 +5,11 @@ import { chromium } from "playwright";
 import { preview } from "vite";
 import { coldProbe, measure, waterPasses } from "./waterbench.mjs";
 
+const webgpu = process.argv.includes("--webgpu");
 const measuring = process.argv.includes("--measure");
 const ci = process.argv.includes("--ci");
 assert(!(ci && measuring), "Benchmarks require windowed Chrome");
+assert(!(webgpu && measuring), "WebGPU timestamp measurements are not implemented yet");
 const out = process.argv.find((a) => a.startsWith("--out="))?.slice(6);
 const server = await preview({
   root: resolve("examples"),
@@ -69,7 +71,7 @@ try {
   if (measuring) await page.addInitScript(coldProbe);
   for (const name of ["pond-floating-box", "lake-shore-sdf", "river"]) {
     await page.goto(
-      `${server.resolvedUrls.local[0] + name}/?probe&tier=${tier}${ci ? "" : "&hardware"}`,
+      `${server.resolvedUrls.local[0] + name}/?probe&tier=${tier}${webgpu ? "&renderer=webgpu" : ""}${ci ? "" : "&hardware"}`,
     );
     await page.waitForFunction(() => window.demo?.water.debugState().time > 0.45);
     const state = await page.evaluate(() => ({
@@ -82,7 +84,10 @@ try {
     if (!ci) {
       assert.match(state.gpu, /NVIDIA.*T1200/i);
       assert.deepEqual(state.outer, [1920, 1080]);
-      if (out) await page.screenshot({ path: resolve(out, `${name}-${tier}.png`) });
+      if (out)
+        await page.screenshot({
+          path: resolve(out, `${name}-${tier}${webgpu ? "-webgpu" : ""}.png`),
+        });
       if (measuring) {
         state.cold = await page.evaluate(() => window.cold);
         assert(state.cold.programs && state.cold.firstFrame > 0);
@@ -92,6 +97,33 @@ try {
         state.frameRun = await page.evaluate(measure);
         state.passes = await page.evaluate(waterPasses);
       }
+    }
+    if (webgpu) {
+      const device = await page.evaluate(async () => {
+        const backend = window.demo.renderer.backend;
+        if (!backend?.isWebGPUBackend) return null;
+        await backend.device.queue.onSubmittedWorkDone();
+        return {
+          vendor: backend.device.adapterInfo.vendor,
+          draws: window.demo.renderer.info.render.drawCalls,
+        };
+      });
+      if (!device) {
+        assert(ci, "Expected native WebGPU");
+        assert(await page.getByText("WebGPU unavailable. Using WebGL2.").isVisible());
+        assert.equal(
+          await page.evaluate(async () => !!(await navigator.gpu?.requestAdapter())),
+          false,
+          "Fallback despite a WebGPU adapter",
+        );
+        console.log(name, "WebGPU skipped, runner has no adapter. WebGL2 fallback visible.");
+      } else {
+        if (!ci) assert.match(device.vendor, /nvidia/i);
+        assert(device.draws > 0);
+        console.log(name, "WebGPU", device);
+      }
+      assert.deepEqual(issues, []);
+      continue;
     }
     // Exercise both shader variants and the asynchronous SDF replacement.
     for (const [tier, size] of [
@@ -141,7 +173,7 @@ try {
     }
     report[name] = { ...state, stats };
   }
-  if (!ci && out)
+  if (!ci && out && !webgpu)
     writeFileSync(resolve(out, `smoke-${tier}.json`), JSON.stringify(report, null, 2));
 } finally {
   await browser?.close();

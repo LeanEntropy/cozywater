@@ -30,6 +30,7 @@
     "Source",
     "Flow",
     "Point",
+    "WaterBackend",
     "SurfaceSettings",
     "Stamp"
   ]

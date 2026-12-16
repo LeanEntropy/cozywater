@@ -6,9 +6,9 @@
 
 # Class: WakeSources
 
-## Extended by
+## Extends
 
-- [`SceneSources`](../../debug/classes/SceneSources.md)
+- `SourceTracker`\<`WakeField`\>
 
 ## Constructors
 
@@ -28,11 +28,19 @@
 
 `WakeSources`
 
+#### Overrides
+
+`SourceTracker<WakeField>.constructor`
+
 ## Properties
 
 ### field
 
 > `readonly` **field**: `WakeField`
+
+#### Inherited from
+
+`SourceTracker.field`
 
 ## Methods
 
@@ -58,6 +66,10 @@
 
 `void`
 
+#### Inherited from
+
+`SourceTracker.addWakeSource`
+
 ***
 
 ### dispose()
@@ -67,6 +79,10 @@
 #### Returns
 
 `void`
+
+#### Inherited from
+
+`SourceTracker.dispose`
 
 ***
 
@@ -86,3 +102,7 @@
 #### Returns
 
 `void`
+
+#### Inherited from
+
+`SourceTracker.update`

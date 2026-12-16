@@ -6,11 +6,19 @@
 
 # Interface: WaterOptions
 
+## Extends
+
+- `HostOptions`
+
 ## Properties
 
 ### bounds
 
 > **bounds**: [`MapRect`](MapRect.md) \| \{ `size`: `number`; \}
+
+#### Inherited from
+
+`HostOptions.bounds`
 
 ***
 
@@ -18,11 +26,19 @@
 
 > **camera**: `PerspectiveCamera`
 
+#### Inherited from
+
+`HostOptions.camera`
+
 ***
 
 ### environment?
 
 > `optional` **environment?**: `"auto"` \| `Partial`\<[`WaterEnv`](WaterEnv.md)\>
+
+#### Inherited from
+
+`HostOptions.environment`
 
 ***
 
@@ -36,11 +52,19 @@
 
 > `optional` **level?**: `number`
 
+#### Inherited from
+
+`HostOptions.level`
+
 ***
 
 ### preset?
 
 > `optional` **preset?**: [`PresetInput`](../type-aliases/PresetInput.md)
+
+#### Inherited from
+
+`HostOptions.preset`
 
 ***
 
@@ -48,11 +72,19 @@
 
 > `optional` **quality?**: [`Tier`](../type-aliases/Tier.md) \| `Partial`\<[`QualitySettings`](QualitySettings.md)\>
 
+#### Inherited from
+
+`HostOptions.quality`
+
 ***
 
 ### reflection?
 
 > `optional` **reflection?**: `false` \| \{ `detailLayer?`: `number`; `layers?`: `number`[]; `scale?`: `number`; `onBegin?`(): `void`; `onEnd?`(): `void`; \}
+
+#### Inherited from
+
+`HostOptions.reflection`
 
 ***
 
@@ -66,14 +98,26 @@
 
 > **scene**: `Scene`
 
+#### Inherited from
+
+`HostOptions.scene`
+
 ***
 
 ### shore?
 
 > `optional` **shore?**: [`ShoreOptions`](ShoreOptions.md)
 
+#### Inherited from
+
+`HostOptions.shore`
+
 ***
 
 ### wake?
 
 > `optional` **wake?**: `false` \| \{ `maxSources?`: `number`; `window?`: `number`; \}
+
+#### Inherited from
+
+`HostOptions.wake`

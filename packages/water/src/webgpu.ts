@@ -1,0 +1,147 @@
+import * as T from "three";
+import type { WebGPURenderer } from "three/webgpu";
+import type { WaterBackend } from "./core/backend.js";
+import { type PresetInput, type QualitySettings, quality, type Tier } from "./core/presets.js";
+import { QuerySurface } from "./core/querySurface.js";
+import { type HostOptions, Simulation } from "./core/simulation.js";
+import { SceneTracker } from "./core/sources.js";
+import { WakeState } from "./core/wakeState.js";
+import { surface } from "./tsl/surface.js";
+import { createContacts } from "./webgl2/contacts.js";
+import { polarGrid } from "./webgl2/grid.js";
+import { sceneLighting } from "./webgl2/lighting.js";
+import type { WaterEnv } from "./webgl2/waterMaterial.js";
+
+export { Floater } from "./buoyancy.js";
+export * from "./core/presets.js";
+export type { ShoreOptions } from "./core/simulation.js";
+export type { WaterEnv };
+export interface WaterOptions extends HostOptions {
+  renderer: WebGPURenderer;
+}
+
+export class Water extends QuerySurface implements WaterBackend {
+  private readonly simulation;
+  readonly queries;
+  readonly look;
+  readonly mesh;
+  readonly ready;
+  private readonly sources;
+  readonly addWakeSource: SceneTracker<WakeState>["addWakeSource"];
+  private readonly contacts;
+  readonly addObstacle;
+  private readonly nodes;
+  private environment: Partial<WaterEnv> = {};
+  private readonly shore = { value: null as T.DataTexture | null };
+  private maps?: Awaited<ReturnType<Simulation["load"]>>;
+  private disposed = false;
+  private version = 0;
+  private density = 0;
+  private shoreWhite = 0;
+
+  constructor(private readonly host: WaterOptions) {
+    super();
+    const sim = new Simulation(host);
+    this.simulation = sim;
+    this.look = sim.look;
+    this.queries = sim.queries;
+    this.setEnvironment(host.environment ?? "auto");
+    const wake = host.wake || {};
+    const sources = new SceneTracker(
+      (texture) => new WakeState(texture, wake.window, wake.maxSources),
+    );
+    this.sources = sources;
+    this.addWakeSource = sources.addWakeSource.bind(sources);
+    this.contacts = createContacts(sim.bounds, { tShore: this.shore });
+    this.addObstacle = this.contacts.addObstacle;
+    this.nodes = surface(sim, this.contacts);
+    this.mesh = new T.Mesh(polarGrid(24, 230, 0.23, 0.32, 1.15), this.nodes.material);
+    this.mesh.visible = false;
+    this.mesh.renderOrder = 1;
+    host.scene.add(this.mesh);
+    this.ready = this.install();
+  }
+  private async install() {
+    const { settings, bounds } = this.simulation;
+    const density = settings.density;
+    const maps = await this.simulation.load();
+    if (this.disposed || density !== settings.density) {
+      maps.dispose();
+      return;
+    }
+    this.queries.clear();
+    this.queries.install(maps, bounds);
+    this.shore.value = maps.shore;
+    this.nodes.map.value = maps.tex;
+    this.nodes.shore.value = maps.shore;
+    this.density = density;
+    this.maps?.dispose();
+    this.maps = maps;
+  }
+  async setQuality(tier: Tier | Partial<QualitySettings>) {
+    if (this.disposed) throw Error("Water disposed");
+    const version = ++this.version;
+    await this.ready;
+    if (this.disposed || version !== this.version) return;
+    const q = this.simulation.settings;
+    Object.assign(q, quality(tier, q));
+    const source = this.host.shore?.source;
+    if (source && ("sdf" in source || ("resolution" in source && source.resolution !== undefined)))
+      return;
+    if (this.density !== q.density) await this.install();
+  }
+  setEnvironment(env: Partial<WaterEnv> | "auto") {
+    this.shoreWhite = 0;
+    this.environment = env === "auto" ? {} : { ...this.environment, ...env };
+  }
+  setLighting(env: WaterEnv, white = 0) {
+    this.shoreWhite = white;
+    this.environment = env;
+  }
+  setPreset(preset: PresetInput, options?: { blend?: number }) {
+    this.simulation.setPreset(preset, options);
+  }
+  update(dt: number) {
+    if (this.disposed) throw Error("Water disposed");
+    const sim = this.simulation;
+    if (!sim.advance(dt)) return;
+    const { camera, scene, wake } = this.host;
+    camera.updateWorldMatrix(true, false);
+    const { x, z } = camera.position;
+    this.mesh.position.set(x, 0, z);
+    this.mesh.visible = true;
+    this.nodes.update({ ...sceneLighting(scene), ...this.environment }, this.shoreWhite);
+    this.contacts.setFoam(this.look.shore.rings, this.look.shore.streaks);
+    this.contacts.updateContacts(x, z, this.density, () => {});
+    if (wake !== false) {
+      const focus = this.sources.focus(camera.position);
+      this.sources.update(focus.x, focus.z, sim.time, (a, b) => {
+        const v = this.sample(a, b);
+        return { x: v.flowX, z: v.flowZ };
+      });
+    }
+  }
+  debugState() {
+    return {
+      time: this.simulation.time,
+      ready: this.queries.ready,
+      bodies: 1,
+      shoreWidth: this.maps?.shore.image.width,
+      quality: { ...this.simulation.settings },
+      sources: this.sources.field.drawn,
+      trail: this.sources.field.trailCount,
+      level: this.host.level ?? 0,
+    };
+  }
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.mesh.removeFromParent();
+    this.mesh.geometry.dispose();
+    this.nodes.dispose();
+    this.sources.dispose();
+    this.contacts.dispose();
+    this.maps?.dispose();
+    this.queries.clear();
+  }
+}

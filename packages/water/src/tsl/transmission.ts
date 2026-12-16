@@ -1,0 +1,61 @@
+import {
+  cameraFar,
+  cameraNear,
+  cameraViewMatrix,
+  exp,
+  mix,
+  positionView,
+  screenSize,
+  screenUV,
+  smoothstep,
+  vec2,
+  vec4,
+  viewportDepthTexture,
+  viewportTexture,
+} from "three/tsl";
+import type { Node } from "three/webgpu";
+
+// Both the mapped bed and opaque geometry use this one optical path.
+export function visibilityAt(metres: Node<"float">, cosT: Node<"float">, absorb: Node<"float">) {
+  const path = metres.mul(cosT.max(0.05).reciprocal().add(1));
+  return exp(absorb.mul(path).negate()).mul(smoothstep(0.65, 1.5, metres).oneMinus());
+}
+
+// Copy the current linear colour and depth just before the water draw.
+// Camera space is right handed. Screen UV grows down on WebGPU.
+export function opaqueHit(
+  depth: Node<"float">,
+  view: Node<"vec3">,
+  normal: Node<"vec3">,
+  distance: Node<"float">,
+  refraction: number,
+) {
+  const z = positionView.z.negate();
+  const vertical = view.y.max(0.01).mul(distance).div(z);
+  const sceneDepth = viewportDepthTexture(screenUV);
+  const gapAt = (d: Node<"float">) =>
+    cameraNear
+      .mul(cameraFar)
+      .div(mix(cameraFar, cameraNear, d))
+      .sub(z);
+  const opaqueGap = gapAt(sceneDepth.r);
+  const gap = opaqueGap.mul(vertical);
+  const valid = gap.greaterThanEqual(-0.003).and(gap.lessThan(depth.min(1.5)));
+  const tilt = cameraViewMatrix.mul(vec4(normal.x, 0, normal.z, 0)).xy.mul(vec2(1, -1));
+  const shift = tilt.mul(refraction).mul(screenSize.y).mul(gap.max(0)).div(z).clamp(-5, 5).round();
+  const offset = screenUV
+    .add(shift.div(screenSize))
+    .clamp(vec2(0.5).div(screenSize), vec2(0.5).div(screenSize).oneMinus());
+  const bent = gapAt(sceneDepth.sample(offset).r).mul(vertical);
+  const useOffset = bent
+    .greaterThanEqual(0)
+    .and(bent.lessThan(depth))
+    .and(bent.sub(gap).abs().lessThan(0.25));
+  const hitGap = useOffset.select(bent, gap);
+  const weight = smoothstep(0, 0.08, depth.sub(hitGap))
+    .mul(smoothstep(45, 60, distance).oneMinus())
+    .mul(valid.select(1, 0));
+  const hit = mix(depth, hitGap.max(0), weight);
+  const color = viewportTexture(useOffset.select(offset, screenUV)).rgb;
+  return { color, hit, weight, opaqueGap };
+}

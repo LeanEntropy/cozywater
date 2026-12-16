@@ -6,6 +6,10 @@
 
 # Class: WaterRenderer
 
+## Extends
+
+- `QuerySurface`
+
 ## Extended by
 
 - [`Water`](Water.md)
@@ -25,6 +29,10 @@
 #### Returns
 
 `WaterRenderer`
+
+#### Overrides
+
+`QuerySurface.constructor`
 
 ## Properties
 
@@ -88,6 +96,10 @@
 
 > `readonly` **queries**: [`WaterQueries`](WaterQueries.md)
 
+#### Overrides
+
+`QuerySurface.queries`
+
 ***
 
 ### ready
@@ -141,6 +153,10 @@
 
 `number`
 
+#### Inherited from
+
+`QuerySurface.depthAt`
+
 ***
 
 ### dispose()
@@ -186,6 +202,10 @@
 
 `number`
 
+#### Inherited from
+
+`QuerySurface.heightAt`
+
 ***
 
 ### normalAt()
@@ -203,6 +223,10 @@
 #### Returns
 
 `Vector3`
+
+#### Inherited from
+
+`QuerySurface.normalAt`
 
 ***
 
@@ -245,6 +269,10 @@
 #### Returns
 
 [`WaterSample`](../interfaces/WaterSample.md)
+
+#### Inherited from
+
+`QuerySurface.sample`
 
 ***
 
@@ -298,6 +326,10 @@
 
 `number`
 
+#### Inherited from
+
+`QuerySurface.shoreDistanceAt`
+
 ***
 
 ### velocityAt()
@@ -315,3 +347,7 @@
 #### Returns
 
 `Vector2`
+
+#### Inherited from
+
+`QuerySurface.velocityAt`

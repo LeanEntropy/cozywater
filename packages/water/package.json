@@ -28,6 +28,10 @@
     "./bake": {
       "types": "./dist/bake/index.d.ts",
       "import": "./dist/bake/index.js"
+    },
+    "./webgpu": {
+      "types": "./dist/webgpu.d.ts",
+      "import": "./dist/webgpu.js"
     }
   },
   "peerDependencies": {

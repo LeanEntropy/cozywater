@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 test("rectangular water bake keeps bank depth, dry mask and downstream flow in CPU samples", async () => {
   const { bakeWaterMap, WaterMapCPU } = await import("cozywater/bake");
   const { waterAt } = await import("cozywater/bake");
@@ -764,4 +764,37 @@ test("GUI controls stay live across preset changes", async () => {
   water.look.shore = cw.resolvePreset("pond").shore;
   bindings.variation.variation = 0.3;
   assert.equal(water.look.shore.variation, 0.3);
+});
+
+test("Both renderers share the same samples, preset transitions, shore bakes and buoyancy", async () => {
+  const gpu = await import("cozywater/webgpu");
+  assert.equal(cw.Floater, gpu.Floater);
+  const options = {preset:"river", shore:{ source:{heightmap:(x,z)=>x+.2*z}, flow:(x,z)=>[x/8,z/8] }};
+  // Only the painted bed needs a browser. No pixels are read by these CPU assertions.
+  vi.stubGlobal("OffscreenCanvas",class {
+    getContext() {
+      return new Proxy({createRadialGradient:()=>({addColorStop(){}})}, {
+        get:(target,key)=>target[key]??(()=>{}),
+      });
+    }
+  });
+  const pair=[];
+  try {
+    pair.push(new cw.Water(waterHost(options)));
+    pair.push(new gpu.Water(waterHost(options)));
+    await Promise.all(pair.map(w=>w.ready));
+    for(const w of pair)w.setPreset({swell:.8,swellDepth:2,flowSpeed:1.4},{blend:1});
+    for(const tier of ["medium","high","low"]) {
+      await Promise.all(pair.map(w=>w.setQuality(tier)));
+      for(const dt of [0,.1,.25]){
+        for(const w of pair)w.update(dt);
+        const sample=w=>[-4,-1,1].map(x=>[w.sample(x,1),w.normalAt(x,1),w.velocityAt(x,1),w.shoreDistanceAt(x,1)]);
+        assert.deepEqual(sample(pair[0]),sample(pair[1]));
+        assert.deepEqual(pair[0].debugState(),pair[1].debugState());
+      }
+    }
+  } finally {
+    vi.unstubAllGlobals();
+    for(const w of pair){w.dispose();assert.equal(w.mesh.parent,null);assert.throws(()=>w.update(0),/disposed/);}
+  }
 });

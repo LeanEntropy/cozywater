@@ -1,0 +1,152 @@
+import * as T from "three";
+import DistanceWorker from "../bake/distance.worker?worker&inline";
+import { type BakeOptions, loadWaterMaps } from "../bake/index.js";
+import type { WaterEnv } from "../webgl2/waterMaterial.js";
+import { deriveCalm } from "./params.js";
+import {
+  blendPreset,
+  calmAt,
+  type Preset,
+  type PresetInput,
+  type QualitySettings,
+  quality,
+  resolvePreset,
+  type Tier,
+} from "./presets.js";
+import { WaterQueries } from "./queries.js";
+import type { WaterBody } from "./waterAt.js";
+import type { MapRect } from "./waterMap.js";
+export interface ShoreOptions extends Omit<BakeOptions, "level" | "density"> {
+  waveBands?: false | { period?: number; reach?: number; crowding?: number; amplitude?: number };
+  incidence?: number;
+  setPeriod?: number;
+  variation?: number;
+  swash?: false | { height?: number; lace?: boolean };
+  foam?: false | { waterline?: number; rings?: number; streaks?: number; erosion?: number };
+  ramp?: { sheet?: string; shallow?: string; deep?: string; shelf?: number };
+}
+export interface HostOptions {
+  scene: T.Scene;
+  camera: T.PerspectiveCamera;
+  bounds: MapRect | { size: number };
+  level?: number;
+  quality?: Tier | Partial<QualitySettings>;
+  preset?: PresetInput;
+  shore?: ShoreOptions;
+  reflection?:
+    | false
+    | { layers?: number[]; detailLayer?: number; scale?: number; onBegin?(): void; onEnd?(): void };
+  wake?: false | { window?: number; maxSources?: number };
+  environment?: Partial<WaterEnv> | "auto";
+}
+
+function configure(input: PresetInput, opts: ShoreOptions, base?: Preset) {
+  const look = resolvePreset(input, base);
+  const { waveBands, swash, foam, ramp } = opts;
+  const s = look.shore;
+  if (waveBands === false) s.amplitude = 0;
+  else Object.assign(s, waveBands);
+  s.incidence = opts.incidence ?? s.incidence;
+  s.setPeriod = opts.setPeriod ?? s.setPeriod;
+  s.variation = opts.variation ?? s.variation;
+  s.run = swash === false ? 0 : (swash?.height ?? s.run);
+  if (foam === false) {
+    s.rings = s.streaks = look.shoreFoam = 0;
+  } else {
+    s.rings = foam?.rings ?? s.rings;
+    s.streaks = foam?.streaks ?? s.streaks;
+    s.erosion = foam?.erosion ?? s.erosion;
+    look.shoreFoam = foam?.waterline ?? look.shoreFoam;
+  }
+  s.shelf = ramp?.shelf ?? s.shelf;
+  look.shallow = ramp?.shallow ?? look.shallow;
+  look.deep = ramp?.deep ?? look.deep;
+  if (opts.flow) look.flowSpeed = opts.flowScale ?? 2;
+  if (s.streaks < 0 || s.run < 0 || s.rings < 0 || s.crowding < 0)
+    throw Error("Invalid shore settings");
+  return resolvePreset(look);
+}
+export function mappedFlow(shore?: ShoreOptions) {
+  return Boolean(shore?.flow || (shore?.source && "baked" in shore.source));
+}
+// Constant currents follow the live direction knob without a terrain rebake.
+class SurfaceQueries extends WaterQueries {
+  direction: (() => [number, number]) | undefined;
+  override addBody(body: WaterBody) {
+    return super.addBody(
+      body.id === "water" && this.direction ? { ...body, flowAt: this.direction } : body,
+    );
+  }
+}
+function bakeOptions(host: HostOptions, q: QualitySettings): BakeOptions {
+  const shore = host.shore ?? {};
+  const options: BakeOptions = { ...shore, level: host.level ?? 0, density: q.density };
+  if (shore.flow) options.flowScale = shore.flowScale ?? 2;
+  if (!options.worker && typeof Worker !== "undefined") options.worker = () => new DistanceWorker();
+  return options;
+}
+
+export class Simulation {
+  readonly look: Preset;
+  readonly settings: QualitySettings;
+  readonly queries: WaterQueries;
+  readonly bounds: MapRect;
+  time = 0;
+  private transition?: { from: Preset; to: Preset; duration: number; elapsed: number } | undefined;
+
+  constructor(readonly host: HostOptions) {
+    const { bounds: b, level = 0, shore = {} } = host;
+    const bounds =
+      "size" in b ? { x0: -b.size / 2, z0: -b.size / 2, sizeX: b.size, sizeZ: b.size } : b;
+    const look = configure(host.preset ?? "lake", shore);
+    const q = quality(host.quality);
+    const queries = new SurfaceQueries({
+      id: "water",
+      priority: 0,
+      level,
+      flowSpeed: () => look.flowSpeed,
+      swellAmp: () => deriveCalm(calmAt(look, this.time)).swell * look.swell,
+      swellFade: () => [look.swellDepth * 0.1875, look.swellDepth],
+    });
+    if (!mappedFlow(shore))
+      queries.direction = () => {
+        const angle = T.MathUtils.degToRad(look.flowDirDeg);
+        return [Math.cos(angle), Math.sin(angle)];
+      };
+
+    this.queries = queries;
+    this.bounds = bounds;
+    this.settings = q;
+    this.look = look;
+  }
+  load() {
+    return loadWaterMaps(this.bounds, bakeOptions(this.host, this.settings));
+  }
+  setPreset(preset: PresetInput, { blend = 0 } = {}) {
+    const target = configure(preset, this.host.shore ?? {}, this.look);
+    this.transition =
+      blend > 0
+        ? { from: resolvePreset(this.look), to: target, duration: blend, elapsed: 0 }
+        : undefined;
+    if (!this.transition) Object.assign(this.look, target);
+  }
+
+  advance(dt: number) {
+    if (!Number.isFinite(dt) || dt < 0) throw Error("Expected non-negative seconds");
+    if (!this.queries.ready) return;
+    this.time += dt;
+    const transition = this.transition;
+    if (transition) {
+      transition.elapsed += dt;
+      const k = transition.elapsed / transition.duration;
+      Object.assign(
+        this.look,
+        k >= 1 ? transition.to : blendPreset(transition.from, transition.to, k),
+      );
+      if (k >= 1) this.transition = undefined;
+    }
+
+    this.queries.time = this.time;
+    return true;
+  }
+}

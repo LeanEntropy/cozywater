@@ -53,7 +53,8 @@ export function crate() {
 
 export function floating(
   scene: T.Scene,
-  water: Water,
+  water: Pick<Water, "sample" | "heightAt" | "addWakeSource" | "addObstacle"> &
+    Partial<Pick<Water, "applySwash">>,
   model: T.Mesh,
   radius: number,
   halfLength = radius,
@@ -79,7 +80,12 @@ export function floating(
   };
 }
 
-export function bank(scene: T.Scene, water: Water, height: (x: number, z: number) => number) {
+export function bank(
+  scene: T.Scene,
+  water: Pick<Water, "sample" | "heightAt" | "addWakeSource" | "addObstacle"> &
+    Partial<Pick<Water, "applySwash">>,
+  height: (x: number, z: number) => number,
+) {
   const g = new T.PlaneGeometry(80, 80, 300, 300).rotateX(-Math.PI / 2);
   const p = g.attributes.position;
   const sand = new T.Color(0xf1bf80);
@@ -97,7 +103,7 @@ export function bank(scene: T.Scene, water: Water, height: (x: number, z: number
   g.setAttribute("color", colors);
   g.computeVertexNormals();
   const material = new T.MeshStandardMaterial({ vertexColors: true });
-  water.applySwash(material);
+  water.applySwash?.(material);
   const terrain = new T.Mesh(g, material);
   terrain.receiveShadow = true;
   scene.add(terrain);

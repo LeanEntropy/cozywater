@@ -17,7 +17,7 @@ for (const name of readdirSync(root, { recursive: true })) {
   const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest);
   function check(node) {
     if (node && ts.isStringLiteralLike(node)) {
-      if (node.text === "three") return;
+      if (["three","three/webgpu","three/tsl"].includes(node.text)) return;
       if (/^\.{1,2}\//.test(node.text.split("?")[0])) {
         const path = resolve(dirname(file), node.text.split("?")[0]);
         const target = ts.resolveModuleName(

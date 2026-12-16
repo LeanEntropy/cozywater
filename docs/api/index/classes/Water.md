@@ -10,6 +10,10 @@
 
 - [`WaterRenderer`](WaterRenderer.md)
 
+## Implements
+
+- `WaterBackend`
+
 ## Constructors
 
 ### Constructor
@@ -84,6 +88,10 @@
 
 `void`
 
+#### Implementation of
+
+`WaterBackend.addWakeSource`
+
 #### Inherited from
 
 [`WaterRenderer`](WaterRenderer.md).[`addWakeSource`](WaterRenderer.md#addwakesource)
@@ -93,6 +101,10 @@
 ### look
 
 > `readonly` **look**: [`Preset`](../type-aliases/Preset.md)
+
+#### Implementation of
+
+`WaterBackend.look`
 
 ***
 
@@ -110,6 +122,10 @@
 
 > `readonly` **queries**: [`WaterQueries`](WaterQueries.md)
 
+#### Implementation of
+
+`WaterBackend.queries`
+
 #### Inherited from
 
 [`WaterRenderer`](WaterRenderer.md).[`queries`](WaterRenderer.md#queries)
@@ -119,6 +135,10 @@
 ### ready
 
 > `readonly` **ready**: `Promise`\<`void`\>
+
+#### Implementation of
+
+`WaterBackend.ready`
 
 #### Inherited from
 
@@ -265,6 +285,10 @@
 
 `number`
 
+#### Implementation of
+
+`WaterBackend.depthAt`
+
 #### Inherited from
 
 [`WaterRenderer`](WaterRenderer.md).[`depthAt`](WaterRenderer.md#depthat)
@@ -278,6 +302,10 @@
 #### Returns
 
 `void`
+
+#### Implementation of
+
+`WaterBackend.dispose`
 
 #### Overrides
 
@@ -322,6 +350,10 @@
 
 `number`
 
+#### Implementation of
+
+`WaterBackend.heightAt`
+
 #### Inherited from
 
 [`WaterRenderer`](WaterRenderer.md).[`heightAt`](WaterRenderer.md#heightat)
@@ -343,6 +375,10 @@
 #### Returns
 
 `Vector3`
+
+#### Implementation of
+
+`WaterBackend.normalAt`
 
 #### Inherited from
 
@@ -394,6 +430,10 @@
 
 [`WaterSample`](../interfaces/WaterSample.md)
 
+#### Implementation of
+
+`WaterBackend.sample`
+
 #### Inherited from
 
 [`WaterRenderer`](WaterRenderer.md).[`sample`](WaterRenderer.md#sample)
@@ -414,6 +454,10 @@
 
 `void`
 
+#### Implementation of
+
+`WaterBackend.setEnvironment`
+
 ***
 
 ### setLighting()
@@ -431,6 +475,10 @@
 
 `void`
 
+#### Implementation of
+
+`WaterBackend.setLighting`
+
 #### Overrides
 
 [`WaterRenderer`](WaterRenderer.md).[`setLighting`](WaterRenderer.md#setlighting)
@@ -439,19 +487,23 @@
 
 ### setPreset()
 
-> **setPreset**(`preset`, `__namedParameters?`): `void`
+> **setPreset**(`preset`, `options?`): `void`
 
 #### Parameters
 
 | Parameter | Type |
 | ------ | ------ |
 | `preset` | [`PresetInput`](../type-aliases/PresetInput.md) |
-| `__namedParameters?` | \{ `blend?`: `number`; \} |
-| `__namedParameters.blend?` | `number` |
+| `options?` | \{ `blend?`: `number`; \} |
+| `options.blend?` | `number` |
 
 #### Returns
 
 `void`
+
+#### Implementation of
+
+`WaterBackend.setPreset`
 
 ***
 
@@ -471,6 +523,10 @@ Existing water remains visible while the replacement field bakes.
 #### Returns
 
 `Promise`\<`void`\>
+
+#### Implementation of
+
+`WaterBackend.setQuality`
 
 ***
 
@@ -510,6 +566,10 @@ Existing water remains visible while the replacement field bakes.
 #### Returns
 
 `number`
+
+#### Implementation of
+
+`WaterBackend.shoreDistanceAt`
 
 #### Overrides
 
@@ -562,6 +622,10 @@ Call once before the host renders. Offscreen passes never run inside a mirror dr
 
 `void`
 
+#### Implementation of
+
+`WaterBackend.update`
+
 ***
 
 ### velocityAt()
@@ -579,6 +643,10 @@ Call once before the host renders. Offscreen passes never run inside a mirror dr
 #### Returns
 
 `Vector2`
+
+#### Implementation of
+
+`WaterBackend.velocityAt`
 
 #### Inherited from
 

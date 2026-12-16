@@ -8,7 +8,7 @@
 
 ## Extends
 
-- [`WakeSources`](../../index/classes/WakeSources.md)
+- `SceneTracker`\<`WakeField`\>
 
 ## Constructors
 
@@ -28,9 +28,9 @@
 
 `SceneSources`
 
-#### Inherited from
+#### Overrides
 
-[`WakeSources`](../../index/classes/WakeSources.md).[`constructor`](../../index/classes/WakeSources.md#constructor)
+`SceneTracker<WakeField>.constructor`
 
 ## Properties
 
@@ -40,7 +40,7 @@
 
 #### Inherited from
 
-[`WakeSources`](../../index/classes/WakeSources.md).[`field`](../../index/classes/WakeSources.md#field)
+`SceneTracker.field`
 
 ## Methods
 
@@ -66,9 +66,9 @@
 
 `void`
 
-#### Overrides
+#### Inherited from
 
-`WakeSources.addWakeSource`
+`SceneTracker.addWakeSource`
 
 ***
 
@@ -80,9 +80,9 @@
 
 `void`
 
-#### Overrides
+#### Inherited from
 
-[`WakeSources`](../../index/classes/WakeSources.md).[`dispose`](../../index/classes/WakeSources.md#dispose)
+`SceneTracker.dispose`
 
 ***
 
@@ -99,6 +99,10 @@
 #### Returns
 
 `Vector3` \| [`Pose`](../../index/interfaces/Pose.md)
+
+#### Inherited from
+
+`SceneTracker.focus`
 
 ***
 
@@ -121,4 +125,4 @@
 
 #### Inherited from
 
-[`WakeSources`](../../index/classes/WakeSources.md).[`update`](../../index/classes/WakeSources.md#update)
+`SceneTracker.update`

@@ -6,10 +6,10 @@ export default defineConfig({
     target: 'es2022',
     minify: false,
     lib: {
-      entry: { index: 'src/index.ts', 'bake/index': 'src/bake/index.ts', 'debug/index': 'src/debug/index.ts' },
+      entry: { webgpu: 'src/webgpu.ts', index: 'src/index.ts', 'bake/index': 'src/bake/index.ts', 'debug/index': 'src/debug/index.ts' },
       formats: ['es'],
       fileName: (_, name) => name + '.js'
     },
-    rolldownOptions: {external: ['three']}
+    rolldownOptions: {external: ['three','three/webgpu','three/tsl']}
   }
 })
