@@ -1,5 +1,5 @@
 import * as T from "three";
-import type { WebGPURenderer } from "three/webgpu";
+import type { NodeMaterial, WebGPURenderer } from "three/webgpu";
 import type { WaterBackend } from "./core/backend.js";
 import { type PresetInput, type QualitySettings, quality, type Tier } from "./core/presets.js";
 import { QuerySurface } from "./core/querySurface.js";
@@ -114,8 +114,8 @@ export class Water extends QuerySurface implements WaterBackend {
     const { x, z } = camera.position;
     this.mesh.position.set(x, 0, z);
     this.mesh.visible = true;
-    this.nodes.planar.value = this.mirror.render(this.mesh, sim.settings) ? 1 : 0;
     this.nodes.update({ ...sceneLighting(scene), ...this.environment }, this.shoreWhite);
+    this.nodes.planar.value = this.mirror.render(this.mesh, sim.settings) ? 1 : 0;
     this.contacts.setFoam(this.look.shore.rings, this.look.shore.streaks);
     this.contacts.updateContacts(x, z, this.density, () => {});
     if (wake !== false) {
@@ -126,6 +126,11 @@ export class Water extends QuerySurface implements WaterBackend {
       });
       this.sources.field.render(this.host.renderer, focus.x, focus.z, sim.time);
     }
+  }
+  /** Composite the water sheet over illuminated terrain before fog. */
+  applyShore(material: NodeMaterial) {
+    if (this.disposed) throw Error("Water disposed");
+    this.nodes.film.apply(material);
   }
   debugState() {
     return {
@@ -144,6 +149,7 @@ export class Water extends QuerySurface implements WaterBackend {
     this.disposed = true;
     this.mesh.removeFromParent();
     this.mesh.geometry.dispose();
+    this.nodes.film.dispose();
     this.nodes.dispose();
     this.mirror.target.dispose();
     this.sources.dispose();

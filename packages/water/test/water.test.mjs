@@ -766,6 +766,31 @@ test("GUI controls stay live across preset changes", async () => {
   assert.equal(water.look.shore.variation, 0.3);
 });
 
+test("WebGPU shore hook composes once, respects disabled swash and restores host materials", async () => {
+  const { MeshStandardNodeMaterial } = await import("three/webgpu");
+  const { terrainFilm } = await import("../src/tsl/swash.ts");
+  // The graph is lazy. No renderer is needed to check the material lifecycle.
+  const bank = new MeshStandardNodeMaterial();
+  const setup = bank.setupOutput;
+  const cache = bank.customProgramCacheKey;
+  const disabled = terrainFilm({ host: { shore: { swash: false } } }, {});
+  disabled.apply(bank);
+  assert.equal(bank.setupOutput, setup);
+  const active = terrainFilm({ host: {} }, {});
+  active.apply(bank);
+  const patched = bank.setupOutput;
+  assert.notEqual(patched, setup);
+  assert.match(bank.customProgramCacheKey(), /cozywater-shore/);
+  active.apply(bank);
+  assert.equal(bank.setupOutput, patched);
+  assert.ok("cozywaterShoreCycle" in bank);
+  active.dispose();
+  assert.equal(bank.setupOutput, setup);
+  assert.equal(bank.customProgramCacheKey, cache);
+  assert.ok(!("cozywaterShoreCycle" in bank));
+  bank.dispose();
+});
+
 test("Both renderers share the same samples, preset transitions, shore bakes and buoyancy", async () => {
   const gpu = await import("cozywater/webgpu");
   assert.equal(cw.Floater, gpu.Floater);

@@ -153,7 +153,7 @@ export async function stage(
   function start(move: (time: number, dt: number) => void) {
     let last = performance.now(),
       time = 0;
-    const probe: { before?: (now: number) => void; after?: () => void } = {};
+    const probe: { before?: (now: number) => void; after?: () => void; step?: () => void } = {};
     function frame(now: number) {
       const dt = paused ? 0 : Math.max(0, Math.min(0.05, (now - last) / 1000));
       last = now;
@@ -176,11 +176,13 @@ export async function stage(
       Object.assign(window, { demo: { water, renderer, scene, camera, gpu, buffer, probe } });
     if (params.has("fixed") && params.has("probe")) {
       // Deterministic integration for both floating poses and wake history.
-      for (let i = 0; i < 40; i++) {
-        move((i + 1) * 0.05, 0.05);
+      let ticks = 0;
+      probe.step = () => {
+        time = ++ticks * 0.05;
+        move(time, 0.05);
         water.update(0.05);
-      }
-      time = 2;
+      };
+      for (let i = 0; i < 40; i++) probe.step();
       paused = true;
     }
     frame(last);

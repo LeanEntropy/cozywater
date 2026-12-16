@@ -3,6 +3,7 @@ import {
   exp,
   Fn,
   float,
+  If,
   mix,
   modelWorldMatrix,
   positionGeometry,
@@ -34,6 +35,7 @@ import { makeRippleTexture } from "../webgl2/textures.js";
 import type { WaterEnv } from "../webgl2/waterMaterial.js";
 import type { PlanarMirror } from "./reflection.js";
 import { shoreline } from "./shore.js";
+import { terrainFilm } from "./swash.js";
 import { opaqueHit, visibilityAt } from "./transmission.js";
 import type { WakeField } from "./wakeField.js";
 
@@ -85,7 +87,8 @@ export function surface(
     density = uniform(0);
   const sun = uniform(new Color()),
     light = uniform(new Vector4());
-  const absorb = uniform(0),
+  const caustics = uniform(0),
+    absorb = uniform(0),
     reflection = uniform(0),
     glitter = uniform(0),
     shine = uniform(0);
@@ -258,28 +261,46 @@ export function surface(
     const cosT = float(1).sub(V.y.mul(V.y).oneMinus().div(1.777)).sqrt();
     const scene = opaqueHit(depth, V, n, eye.length(), DEFAULT_BED.refract);
     const visibility = visibilityAt(scene.hit, cosT, absorb);
-    const uv = p
-      .add(
-        n.xz
-          .mul(DEFAULT_BED.refract)
-          .sub(V.xz.div(V.y.max(0.3)).mul(0.75))
-          .mul(depth.min(2.5)),
-      )
-      .add(n.xz.mul(0.42))
-      .div(DEFAULT_BED.tileM);
+    const bedXZ = p.add(
+      n.xz
+        .mul(DEFAULT_BED.refract)
+        .sub(V.xz.div(V.y.max(0.3)).mul(0.75))
+        .mul(depth.min(2.5)),
+    );
+    const uv = bedXZ.add(n.xz.mul(0.42)).div(DEFAULT_BED.tileM);
     const bedColor = bed
       .sample(uv)
       .rgb.mul(vec3(...new Color(DEFAULT_BED.tint).toArray()))
       .add(vec3(...new Color(DEFAULT_BED.add).toArray()));
-    const lit = bedColor.mul(bodyLight.mul(0.9).add(sun.mul(L.y.max(0)).mul(mapped.a).mul(0.22)));
+    const sunlight = sun.mul(L.y.max(0)).mul(mapped.a);
+    const lit = bedColor
+      .mul(bodyLight.mul(0.9).add(sunlight.mul(0.22)))
+      .mul(DEFAULT_BED.gain)
+      .toVar();
+    If(caustics.greaterThan(0).and(eye.length().lessThan(60)).and(depth.lessThan(1.5)), () => {
+      const a = ripple.sample(bedXZ.div(4.1).add(clock.mul(vec2(0.021, 0.013)))).b;
+      const b = ripple.sample(bedXZ.div(2.9).sub(clock.mul(vec2(0.017, -0.011)))).a;
+      const beam = a
+        .sub(b)
+        .abs()
+        .oneMinus()
+        .pow(14)
+        .mul(caustics)
+        .mul(smoothstep(25, 60, eye.length()).oneMinus())
+        .mul(smoothstep(0.6, 3, depth).mul(0.7).oneMinus());
+      lit.addAssign(bedColor.mul(sunlight).mul(beam));
+    });
     const bedK = smoothstep(DEFAULT_BED.edgeLoM, DEFAULT_BED.edgeHiM, depth).max(scene.weight);
     const under = mix(body, mix(lit, scene.color, scene.weight), visibility);
     const clear = smoothstep(1.45, 2.65, scene.hit)
       .oneMinus()
       .mul(smoothstep(0.045, 0.28, V.y))
       .mul(1 - MathUtils.smoothstep(DEFAULT_BED.absorbMul, 0.65, 1.1));
+    // At the shallow edge the painted bed fades out. The remaining
+    // water column scatters only the fraction absorbed on the return path.
+    const column = exp(absorb.mul(depth.div(cosT.max(0.05)).add(depth)).negate()).oneMinus();
     const water = mix(
-      mix(body, refl, F),
+      mix(body.mul(column), refl, F),
       mix(
         mix(under, under.mul(vec3(0.57, 1.18, 1.07)).add(body.mul(0.22)), clear),
         refl,
@@ -364,6 +385,7 @@ export function surface(
     fade.value = k.swellDepth;
     shallow.value.set(k.shallow);
     deep.value.set(k.deep);
+    caustics.value = sim.settings.full ? DEFAULT_BED.caustics : 0;
     absorb.value = k.absorb;
     blur.value = d.blur;
     distort.value = d.distort;
@@ -398,6 +420,7 @@ export function surface(
     density.value = env.fogDensity;
   }
   return {
+    film: terrainFilm(sim, bands, shore, ripple, sheet.rgb, shoreLight.rgb, horizon.rgb, sky.rgb),
     planar,
     map,
     shore,

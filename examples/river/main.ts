@@ -33,7 +33,7 @@ const { scene, water, start } = await stage(
   [-1.7, 0, 0],
   { source: { heightmap: valley }, flow },
 );
-const { rock, stones } = bank(scene, water, valley);
+const { rock, stones } = await bank(scene, water, valley);
 for (const [offset, z, r] of [
   [2.9, -4, 0.88],
   [3.5, -3, 0.43],

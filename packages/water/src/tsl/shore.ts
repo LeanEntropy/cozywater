@@ -11,7 +11,8 @@ export function shoreline(sim: Simulation, contacts: ReturnType<typeof createCon
   const origin = uniform(contactOrigin.value),
     contactMap = texture(tContact.value),
     foam = texture(makeFoamTexture());
-  const cycles = uniform(0),
+  const runLength = uniform(0),
+    cycles = uniform(0),
     rate = uniform(0),
     incidence = uniform(0),
     variation = uniform(0),
@@ -26,6 +27,7 @@ export function shoreline(sim: Simulation, contacts: ReturnType<typeof createCon
     const { look, time, settings } = sim;
     const s = look.shore;
     const dt = time - last;
+    runLength.value = settings.full ? s.run : Math.min(0.6, s.run);
     cycles.value = dt >= 0 && dt < 0.5 ? cycles.value + dt / s.period : time / s.period;
     last = time;
     rate.value = (2 * Math.PI * s.period) / s.setPeriod;
@@ -38,7 +40,7 @@ export function shoreline(sim: Simulation, contacts: ReturnType<typeof createCon
     full.value = settings.full ? 1 : 0;
     contactFoam.value = settings.contactFoam ? 1 : 0;
   }
-  function arrival(p: Point, dist: Scalar, exposure: Scalar, reach: Scalar) {
+  function groupAt(p: Point, exposure: Scalar) {
     const patch = p
       .dot(vec2(0.213, -0.161))
       .add(p.dot(vec2(0.155, 0.31)).sin().mul(0.7))
@@ -49,16 +51,23 @@ export function shoreline(sim: Simulation, contacts: ReturnType<typeof createCon
       .add(patch);
     const along = p.dot(vec2(0.037, 0.053)).add(patch.mul(0.12));
     const wave = cycles.add(along.mul(incidence)).add(group.sin().mul(variation).mul(0.2));
-    const run = group
-      .sub(1.1)
-      .sin()
-      .mul(0.23)
-      .add(0.82)
-      .add(patch.mul(0.11))
-      .mul(exposure.mul(0.19).add(1));
-    const near = smoothstep(0, reach, dist)
-      .oneMinus()
-      .mul(mix(1, run, variation));
+    const energy = (phase: Scalar) =>
+      mix(
+        1,
+        phase
+          .sub(1.1)
+          .sin()
+          .mul(0.23)
+          .add(0.82)
+          .add(patch.mul(0.11))
+          .mul(exposure.mul(0.19).add(1)),
+        variation,
+      );
+    return { wave, group, energy };
+  }
+  function arrival(p: Point, dist: Scalar, exposure: Scalar, reach: Scalar) {
+    const { wave, group, energy } = groupAt(p, exposure);
+    const near = smoothstep(0, reach, dist).oneMinus().mul(energy(group));
     const phase = wave.add(dist.max(0).sqrt().mul(crowding)).add(0.08).fract();
     const crest = smoothstep(0, 0.08, phase)
       .mul(smoothstep(0.08, 0.3, phase).oneMinus())
@@ -127,6 +136,12 @@ export function shoreline(sim: Simulation, contacts: ReturnType<typeof createCon
   return {
     update,
     arrival,
+    groupAt,
+    cycles,
+    rate,
+    variation,
+    runLength,
+    foam,
     coverage,
     dispose() {
       foam.value.dispose();

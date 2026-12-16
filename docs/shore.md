@@ -27,6 +27,20 @@ water.applySwash(sand);
 scene.add(new T.Mesh(geometry, sand));
 ```
 
+## WebGPU terrain
+
+With a native WebGPU renderer, import `Water` from `cozywater/webgpu` and `* as T` from `three/webgpu`. Use the same island, options and geometry above. Replace the last three lines with the following.
+
+```ts
+const sand = new T.MeshStandardNodeMaterial({ color: 0xe6b679 });
+water.applyShore(sand);
+scene.add(new T.Mesh(geometry, sand));
+```
+
+Call `applyShore` once per bank material before rendering. Use a dedicated opaque material per water body. The hook uses world positions, so the height function must include any terrain transforms. It blends the sheet over the lit ground in `setupOutput` before the material applies fog. A standard colour map adds refracted grain. A custom `outputNode` that replaces the shaded result can bypass the effect. The host owns the geometry, material and colour map. Disposing the water restores the material hooks.
+
+Call `water.update(dt)` before rendering. The bank and surface use the same wave groups, distance field and lighting. The last crest leaves a dark tide mark that fades as the sand dries. Set `shore.swash.lace` to `false` to remove the bubbly edge and residue while keeping the sheet. Set `shore.swash` to `false` to leave the terrain untouched.
+
 ## Two distances
 
 Depth measures the vertical gap from the water level to the bed. Signed shore distance measures horizontal distance to the wet/dry boundary. Positive values are wet. The distance field is encoded over −4 to 28 m. Inspect `water.depthAt(x, z)` and `water.shoreDistanceAt(x, z)` independently when tuning the shelf.
@@ -39,6 +53,6 @@ For a supplied SDF, provide `sdf`, `width`, `height` and an increasing `range`. 
 
 Bands crowd together as they approach the bank. Oblique incidence offsets their arrival along the shore. Variation changes timing and breaks up crests. The longer set period groups waves into quieter and stronger runs. The colour ramp separates the thin sheet, shallow shelf and deep water.
 
-The terrain material draws the run-up, broken lace, residue and drying sand. Call `applySwash` on the bank material before compiling it. For a custom shader, merge the uniforms returned by `terrainSwashChunk()`, prepend its vertex and fragment definitions and call `cwSwashVertex(transformed)` in local space and `cwSwashFragment(outgoingLight)` before fog. Disposal restores the original material hooks.
+The terrain material draws the run-up, broken lace, residue and drying sand. On WebGL2, call `applySwash` on the bank material before compiling it. For a custom shader, merge the uniforms returned by `terrainSwashChunk()`, prepend its vertex and fragment definitions and call `cwSwashVertex(transformed)` in local space and `cwSwashFragment(outgoingLight)` before fog. Disposal restores the original material hooks.
 
 For each visible post or rock crossing the waterline, register its footprint with `water.addObstacle({ x, z, radius })`. This adds a timed contact ring and streak. The host supplies the geometry. For moving objects use [wake sources](concepts.md). Compare the [island](../examples/lake-shore-sdf/main.ts) with the [river](../examples/river/main.ts).

@@ -96,6 +96,7 @@ function parity() {
 Object.assign(window, { parity });
 
 Object.assign(window, {
+  shore: async () => (await import("./shore.js")).shore(),
   wakes: async () => (await import("./wakes.js")).wakes(),
   transmission: async () => (await import("./transmission.js")).transmission(),
 });

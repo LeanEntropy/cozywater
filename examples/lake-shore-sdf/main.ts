@@ -20,7 +20,7 @@ const { scene, water, start } = await stage(
     foam: { waterline: 1, rings: 0.62, streaks: 1 },
   },
 );
-const { rock, stones } = bank(scene, water, island);
+const { rock, stones } = await bank(scene, water, island);
 rock(-5, 1.7, 0.85);
 rock(-4.2, 2.52, 0.38);
 rock(-2.9, 1.15, 0.26);

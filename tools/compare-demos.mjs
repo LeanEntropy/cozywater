@@ -57,7 +57,24 @@ export async function compareDemos(page, base, tier, out) {
           assert.equal(vendor, undefined);
           reference = { state, samples };
         }
-        images.push((await page.screenshot()).toString("base64"));
+        const frame = await page.screenshot();
+        images.push(frame.toString("base64"));
+        if (name === "lake-shore-sdf" && backend === "webgpu") {
+          // Six fixed poses spanning three seconds of the 3.4 s lake wave.
+          for (let i = 0; i < 6; i++) {
+            if (i > 0)
+              await page.evaluate(async () => {
+                for (let j = 0; j < 12; j++) window.demo.probe.step();
+                await new Promise((done) =>
+                  requestAnimationFrame(() => requestAnimationFrame(done)),
+                );
+              });
+            writeFileSync(
+              resolve(out, `runup-${tier}-${hour}-${i}.png`),
+              i === 0 ? frame : await page.screenshot(),
+            );
+          }
+        }
       }
       const { png, mae, pctOver8 } = await page.evaluate(pair, images);
       const file = `${[name, tier, hour].join("-")}.png`;

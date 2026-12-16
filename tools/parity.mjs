@@ -55,6 +55,12 @@ try {
       assert(name === "clear" ? peak === 0 && max === 0 : peak > 0.1);
       assert(max <= 0.002 && mean < 0.00001, "Wake mismatch in " + name);
     }
+    const bank = await page.evaluate(() => window.shore());
+    console.log("WebGPU shore", bank);
+    const [crest, wet, , drying, , next] = bank.frames;
+    assert(crest[2] > crest[0] && next[2] > next[0], "Missing blue water sheet");
+    assert(wet[0] < drying[0] && drying[0] < bank.dry[0], "Expected dark, then drying sand");
+    assert.deepEqual(bank.restored, bank.dry);
     const results = await page.evaluate(() => window.transmission());
     console.log("WebGPU transmission", results);
     assert.equal(results.length, 6);

@@ -8,7 +8,7 @@ Run `npm run build` and `npm run dev` in the workspace. Open the pond, lake or r
 
 For camera comparisons use `?probe&fixed&clean&hour=11` on each demo, then append `&renderer=webgpu`. Repeat with `hour=17.5`. Both lighting setups start from the same camera and run forty steps of 0.05 seconds before pausing. The demo uses two fixed lighting presets.
 
-For a repeatable comparison on the T1200 run `npm run smoke -- --compare --out=examples/dist/comparison` after building. It writes six PNG pairs with WebGL2 on the left and WebGPU on the right. The JSON file reports mean absolute RGB error on a 0 to 255 scale and the percentage of pixels where any channel differs by more than eight levels. The script also checks that both backends return identical CPU samples and wake history counts. Copy the results elsewhere before rebuilding the demos.
+For a repeatable comparison on the T1200 run `npm run smoke -- --compare --out=examples/dist/comparison` after building. It writes six PNG pairs with WebGL2 on the left and WebGPU on the right. The JSON file reports mean absolute RGB error on a 0 to 255 scale and the percentage of pixels where any channel differs by more than eight levels. The script also checks that both backends return identical CPU samples and wake history counts. For each hour, the command also saves six WebGPU frames named `runup-medium-<hour>-<index>.png` at 0.6 second intervals from 2 to 5 seconds. Copy the results elsewhere before rebuilding the demos.
 
 ## Use the preview
 
@@ -72,9 +72,13 @@ The first reserved source in the field keeps a path for curved bow waves and ste
 
 The default field covers a 64 m square. Set `wake: { window: 32, maxSources: 4 }` in the constructor for a smaller area or source budget. Low, Medium and High use 128, 256 and 384 texels per side respectively. The TSL pass writes signed slopes and foam intensity to a half-float render target. These visual disturbances leave CPU heights, flow and buoyancy unchanged. Set `wake: false` to skip the pass.
 
+## Shore run-up
+
+Use `water.applyShore(sand)` on an opaque `MeshStandardNodeMaterial` for the lake or river bank. The TSL hook shares wave timing with the water, refracts a mapped surface and leaves broken foam and damp sand as the water retreats. See [Making a bank that gets wet](shore.md#webgpu-terrain) for setup and material ownership.
+
 ## Preview limits
 
-Terrain run-up, rain and full tier tuning remain open. The WebGL2 shader injection hooks do not work on node materials.
+Rain and full tier tuning remain open. The WebGL2 shader injection hooks do not work on node materials.
 
 ## Interactive water near the player (planned for 0.3.0)
 

@@ -1,4 +1,5 @@
 ﻿import { Floater, type Water } from "cozywater";
+import type { Water as GPUWater } from "cozywater/webgpu";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
@@ -53,8 +54,7 @@ export function crate() {
 
 export function floating(
   scene: T.Scene,
-  water: Pick<Water, "sample" | "heightAt" | "addWakeSource" | "addObstacle"> &
-    Partial<Pick<Water, "applySwash">>,
+  water: Pick<Water, "sample" | "heightAt" | "addWakeSource">,
   model: T.Mesh,
   radius: number,
   halfLength = radius,
@@ -80,10 +80,10 @@ export function floating(
   };
 }
 
-export function bank(
+export async function bank(
   scene: T.Scene,
   water: Pick<Water, "sample" | "heightAt" | "addWakeSource" | "addObstacle"> &
-    Partial<Pick<Water, "applySwash">>,
+    Partial<Pick<Water, "applySwash"> & Pick<GPUWater, "applyShore">>,
   height: (x: number, z: number) => number,
 ) {
   const g = new T.PlaneGeometry(80, 80, 300, 300).rotateX(-Math.PI / 2);
@@ -102,8 +102,15 @@ export function bank(
   }
   g.setAttribute("color", colors);
   g.computeVertexNormals();
-  const material = new T.MeshStandardMaterial({ vertexColors: true });
-  water.applySwash?.(material);
+  let material: T.MeshStandardMaterial | import("three/webgpu").MeshStandardNodeMaterial;
+  if (water.applyShore) {
+    const { MeshStandardNodeMaterial } = await import("three/webgpu");
+    material = new MeshStandardNodeMaterial({ vertexColors: true });
+    water.applyShore(material);
+  } else {
+    material = new T.MeshStandardMaterial({ vertexColors: true });
+    water.applySwash?.(material);
+  }
   const terrain = new T.Mesh(g, material);
   terrain.receiveShadow = true;
   scene.add(terrain);
