@@ -3,9 +3,11 @@ import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { chromium } from "playwright";
 import { preview } from "vite";
-import { waterPasses } from "./waterbench.mjs";
+import { coldProbe, measure, waterPasses } from "./waterbench.mjs";
 
+const measuring = process.argv.includes("--measure");
 const ci = process.argv.includes("--ci");
+assert(!(ci && measuring), "Benchmarks require windowed Chrome");
 const out = process.argv.find((a) => a.startsWith("--out="))?.slice(6);
 const server = await preview({
   root: resolve("examples"),
@@ -64,6 +66,7 @@ try {
     version = (await session.send("Browser.getVersion")).product;
     await session.detach();
   }
+  if (measuring) await page.addInitScript(coldProbe);
   for (const name of ["pond-floating-box", "lake-shore-sdf", "river"]) {
     await page.goto(
       `${server.resolvedUrls.local[0] + name}/?probe&tier=${tier}${ci ? "" : "&hardware"}`,
@@ -79,8 +82,10 @@ try {
     if (!ci) {
       assert.match(state.gpu, /NVIDIA.*T1200/i);
       assert.deepEqual(state.outer, [1920, 1080]);
-      if (out) await page.screenshot({ path: resolve(out, `${name}.png`) });
-      if (process.argv.includes("--measure")) {
+      if (out) await page.screenshot({ path: resolve(out, `${name}-${tier}.png`) });
+      if (measuring) {
+        state.cold = await page.evaluate(() => window.cold);
+        assert(state.cold.programs && state.cold.firstFrame > 0);
         await page.waitForTimeout(1500);
         state.tier = tier;
         state.browser = version;
@@ -117,7 +122,7 @@ try {
     }
     await page.getByText("Pause", { exact: true }).click();
     const stats = await page.evaluate(pixels);
-    console.log(name, state.gpu, state.frameRun, state.passes, stats);
+    console.log(name, state.gpu, state.cold, state.frameRun, state.passes, stats);
     assert.deepEqual(issues, []);
     assert(stats.error === 0 && stats.deviation > 5 && stats.water > 1000 && stats.foam > 0);
     if (name !== "pond-floating-box")
@@ -189,68 +194,4 @@ async function pixels() {
     foamPercent: (100 * foam) / count,
     error: gl.getError(),
   };
-}
-
-function measure() {
-  const { probe, renderer } = window.demo;
-  const gl = renderer.getContext();
-  const timer = gl.getExtension("EXT_disjoint_timer_query_webgl2");
-  const queue = [],
-    gpu = [],
-    frames = [];
-  let first,
-    last,
-    finished = false,
-    invalid = false,
-    calls = 0,
-    triangles = 0;
-  return new Promise((resolve, reject) => {
-    function summary(values) {
-      values.sort((a, b) => a - b);
-      const p = (k) => +values[Math.ceil(k * values.length) - 1].toFixed(3);
-      return { samples: values.length, p50: p(0.5), p95: p(0.95), p99: p(0.99), max: p(1) };
-    }
-    probe.before = (now) => {
-      if (!document.hasFocus() || document.hidden) invalid = true;
-      if (timer) {
-        if (gl.getParameter(timer.GPU_DISJOINT_EXT)) invalid = true;
-        while (queue.length && gl.getQueryParameter(queue[0], gl.QUERY_RESULT_AVAILABLE)) {
-          const q = queue.shift();
-          gpu.push(gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6);
-          gl.deleteQuery(q);
-        }
-      }
-      if (finished) {
-        if (queue.length) return;
-        delete probe.before;
-        if (invalid || frames.length < 2) return reject(Error("Invalid GPU run"));
-        resolve({
-          elapsed: last - first,
-          fps: (frames.length * 1000) / (last - first),
-          frame: summary(frames),
-          gpu: timer ? summary(gpu) : null,
-          calls,
-          triangles,
-        });
-        return;
-      }
-      if (last !== undefined) frames.push(now - last);
-      first ??= now;
-      last = now;
-      if (timer) {
-        const q = gl.createQuery();
-        gl.beginQuery(timer.TIME_ELAPSED_EXT, q);
-        queue.push(q);
-      }
-    };
-    probe.after = () => {
-      if (timer) gl.endQuery(timer.TIME_ELAPSED_EXT);
-      calls = Math.max(calls, renderer.info.render.calls);
-      triangles = Math.max(triangles, renderer.info.render.triangles);
-      if (last - first >= 10000) {
-        finished = true;
-        delete probe.after;
-      }
-    };
-  });
 }

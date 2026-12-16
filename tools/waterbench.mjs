@@ -116,3 +116,103 @@ export function waterPasses() {
     };
   });
 }
+
+// Install before navigation. Serialize compile and link explicitly so that
+// asynchronous driver work cannot disappear into the first draw. These
+// diagnostic wall times include status round trips. Remove hooks before warmup.
+export function coldProbe() {
+  const proto = WebGL2RenderingContext.prototype;
+  const { compileShader, linkProgram } = proto;
+  let compile = 0,
+    link = 0,
+    shaders = 0,
+    programs = 0;
+  proto.compileShader = function (shader) {
+    const start = performance.now();
+    compileShader.call(this, shader);
+    if (!this.getShaderParameter(shader, this.COMPILE_STATUS))
+      throw Error(this.getShaderInfoLog(shader));
+    compile += performance.now() - start;
+    shaders++;
+  };
+  proto.linkProgram = function (program) {
+    const start = performance.now();
+    linkProgram.call(this, program);
+    if (!this.getProgramParameter(program, this.LINK_STATUS))
+      throw Error(this.getProgramInfoLog(program));
+    link += performance.now() - start;
+    programs++;
+  };
+  window.finishCold = (gl, start) => {
+    const pixel = new Uint8Array(4);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+    const ready = performance.now();
+    Object.assign(proto, { compileShader, linkProgram });
+    window.cold = { ready, firstFrame: ready - start, compile, link, shaders, programs };
+    delete window.finishCold;
+  };
+}
+
+export function measure() {
+  const { probe, renderer } = window.demo;
+  const gl = renderer.getContext();
+  const timer = gl.getExtension("EXT_disjoint_timer_query_webgl2");
+  const queue = [],
+    gpu = [],
+    frames = [];
+  let first,
+    last,
+    finished = false,
+    invalid = false,
+    calls = 0,
+    triangles = 0;
+  return new Promise((resolve, reject) => {
+    function summary(values) {
+      values.sort((a, b) => a - b);
+      const p = (k) => +values[Math.ceil(k * values.length) - 1].toFixed(3);
+      return { samples: values.length, p50: p(0.5), p95: p(0.95), p99: p(0.99), max: p(1) };
+    }
+    probe.before = (now) => {
+      if (!document.hasFocus() || document.hidden) invalid = true;
+      if (timer) {
+        if (gl.getParameter(timer.GPU_DISJOINT_EXT)) invalid = true;
+        while (queue.length && gl.getQueryParameter(queue[0], gl.QUERY_RESULT_AVAILABLE)) {
+          const q = queue.shift();
+          gpu.push(gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6);
+          gl.deleteQuery(q);
+        }
+      }
+      if (finished) {
+        if (queue.length) return;
+        delete probe.before;
+        if (invalid || frames.length < 2) return reject(Error("Invalid GPU run"));
+        resolve({
+          elapsed: last - first,
+          fps: (frames.length * 1000) / (last - first),
+          frame: summary(frames),
+          gpu: timer ? summary(gpu) : null,
+          calls,
+          triangles,
+        });
+        return;
+      }
+      if (last !== undefined) frames.push(now - last);
+      first ??= now;
+      last = now;
+      if (timer) {
+        const q = gl.createQuery();
+        gl.beginQuery(timer.TIME_ELAPSED_EXT, q);
+        queue.push(q);
+      }
+    };
+    probe.after = () => {
+      if (timer) gl.endQuery(timer.TIME_ELAPSED_EXT);
+      calls = Math.max(calls, renderer.info.render.calls);
+      triangles = Math.max(triangles, renderer.info.render.triangles);
+      if (last - first >= 10000) {
+        finished = true;
+        delete probe.after;
+      }
+    };
+  });
+}

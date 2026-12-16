@@ -7,7 +7,7 @@
   ],
   "scripts": {
     "build": "npm run build -w cozywater && npm run examples",
-    "lint": "node tools/audit.mjs && node tools/lint.mjs && biome check packages/water/src examples tools/visual-smoke.mjs tools/examples.mjs tools/waterbench.mjs",
+    "lint": "node tools/audit.mjs && node tools/lint.mjs && biome check packages/water/src examples tools/visual-smoke.mjs tools/examples.mjs tools/waterbench.mjs tools/waterbench.test.mjs",
     "test": "npm run lint && tsc -p packages/water/test && vitest run",
     "parity": "node tools/parity.mjs",
     "examples": "tsc -p examples && node tools/examples.mjs",

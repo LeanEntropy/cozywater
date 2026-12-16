@@ -129,6 +129,12 @@ export async function stage(
     if (params.has("probe"))
       Object.assign(window, { demo: { water, renderer, scene, camera, gpu, buffer, probe } });
     frame(last);
+    if (params.has("probe")) {
+      const bench = window as Window & {
+        finishCold?: (gl: WebGLRenderingContext, start: number) => void;
+      };
+      bench.finishCold?.(gl, last);
+    }
   }
   return { scene, water, start };
 }
