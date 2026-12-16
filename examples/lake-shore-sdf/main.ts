@@ -1,0 +1,62 @@
+﻿import * as T from "three";
+import { bank, crate, floating } from "../props";
+import { stage } from "../stage";
+
+// One height function drives both the island mesh and the worker's wet mask.
+function island(x: number, z: number) {
+  const d =
+    8.2 - Math.hypot(x + 4, z + 8) + 0.48 * Math.sin(x * 0.91 + z * 0.4) + 0.32 * Math.sin(z * 1.3);
+  return d < 0 ? d * (0.18 + Math.min(0.38, -d * 0.052)) : d * 0.155;
+}
+const { scene, water, start } = await stage(
+  "lake",
+  "Island shallows",
+  "Watch the foam retreat and the wet sand dry. Drag to orbit.",
+  [3.2, 5.7, 8.5],
+  [0.2, 0, 1.25],
+  {
+    source: { heightmap: island },
+    ramp: { sheet: "#96dacf", shallow: "#39aaad", deep: "#144d73", shelf: 2.5 },
+    foam: { waterline: 1, rings: 0.62, streaks: 1 },
+  },
+);
+const { rock, stones } = bank(scene, water, island);
+rock(-5, 1.7, 0.85);
+rock(-4.2, 2.52, 0.38);
+rock(-2.9, 1.15, 0.26);
+rock(4.35, -3.4, 1.02);
+rock(3.92, -2.4, 0.44);
+rock(-6, -2, 1.7);
+rock(-4.9, -1.8, 1.1);
+for (let i = 0; i < 3; i++) {
+  const x = -1.15 + i * 1.52,
+    z = 0.64 + i * 0.32;
+  const top = 1.3 - i * 0.19;
+  stones.part(new T.CylinderGeometry(0.16, 0.21, top + 1, 12), 0x75452c, x, (top - 1) / 2, z);
+  stones.part(new T.CylinderGeometry(0.143, 0.143, 0.014, 12), 0xd79757, x, top, z);
+  for (let j = 0; j < 3; j++) {
+    stones.part(
+      new T.TorusGeometry(0.17, 0.026, 6, 16).rotateX(Math.PI / 2),
+      0xe8bb74,
+      x,
+      top - 0.14 - j * 0.048,
+      z,
+    );
+  }
+  water.addObstacle({ x, z, radius: 0.19 });
+}
+const shoreProps = stones.mesh();
+shoreProps.castShadow = true;
+scene.add(shoreProps);
+water.setPreset({ wakeFoam: 1.35, swell: 0.55, swellDepth: 2 });
+const box = crate();
+box.scale.setScalar(0.76);
+const place = floating(scene, water, box, 0.5);
+start((t) => {
+  const a = t * 0.38;
+  place(
+    0.65 + 3.45 * Math.sin(a),
+    3.55 + 0.68 * Math.cos(a),
+    Math.atan2(3.45 * Math.cos(a), -0.68 * Math.sin(a)),
+  );
+});
