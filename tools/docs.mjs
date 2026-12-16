@@ -7,17 +7,19 @@ const start = "<!-- benchmark:start -->";
 const end = "<!-- benchmark:end -->";
 const readme = read("README.md");
 const block = report.slice(report.indexOf("## NVIDIA")).trim().replace(/^##/gm, "###");
-if (!readme.includes(start) || !readme.includes(end) || !block.startsWith("### NVIDIA")) {
-  throw Error("Missing benchmark heading or README markers");
+if (!block.startsWith("### NVIDIA"))
+  throw Error("Missing benchmark heading in docs/demo-performance.md");
+// The README carries a hand-written summary. Sync the full tables only if markers are present.
+if (readme.includes(start) && readme.includes(end)) {
+  const result =
+    readme.slice(0, readme.indexOf(start)) +
+    start +
+    "\n" +
+    block +
+    "\n" +
+    readme.slice(readme.indexOf(end));
+  if (result !== readme) writeFileSync("README.md", result);
 }
-const result =
-  readme.slice(0, readme.indexOf(start)) +
-  start +
-  "\n" +
-  block +
-  "\n" +
-  readme.slice(readme.indexOf(end));
-if (result !== readme) writeFileSync("README.md", result);
 
 const pages = readdirSync("docs", { recursive: true })
   .filter((path) => path.endsWith(".md"))

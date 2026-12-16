@@ -1,18 +1,78 @@
-# CozyWater
+<h1 align="center">🌊 Cozywater</h1>
 
-WebGL2 water for three.js. Give it a shoreline and a light source to get ripples, planar reflections, waves that run up the bank, and wet sand that dries between sets. Floating objects can sample the same swell and currents that the shader draws.
+<p align="center">
+  Stylized, cozy water for <a href="https://threejs.org">three.js</a>.<br>
+  Waves that run up the beach, foam that breaks around rocks, soft reflections, wakes, floating objects and river currents.
+</p>
 
-Cozywater is developed by Ohad Barzilay (Civax) as part of the CozyRaft game, which is built on the PlayDreams harness.
+<p align="center">
+  <a href="https://github.com/LeanEntropy/cozywater/blob/main/LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue?style=flat-square"></a>
+  <a href="https://threejs.org"><img alt="three.js r187+" src="https://img.shields.io/badge/three.js-r187%2B-000000?style=flat-square&logo=threedotjs&logoColor=white"></a>
+  <img alt="WebGL2" src="https://img.shields.io/badge/WebGL2-ready-990000?style=flat-square&logo=webgl&logoColor=white">
+  <img alt="WebGPU planned" src="https://img.shields.io/badge/WebGPU-0.2.0-lightgrey?style=flat-square">
+  <a href="https://github.com/LeanEntropy/cozywater/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/LeanEntropy/cozywater/ci.yml?branch=main&style=flat-square&label=CI"></a>
+  <a href="https://github.com/LeanEntropy/cozywater/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/LeanEntropy/cozywater?style=flat-square"></a>
+</p>
+
+<p align="center">
+  <a href="#-quick-start">Quick start</a> ·
+  <a href="examples">Examples</a> ·
+  <a href="docs/getting-started.md">Docs</a> ·
+  <a href="docs/api/README.md">API</a> ·
+  <a href="#-performance">Performance</a> ·
+  <a href="#%EF%B8%8F-roadmap">Roadmap</a>
+</p>
+
+<p align="center">
+  <a href="docs/media/island.mp4"><img src="docs/media/hero.gif" alt="A wooden crate drifts past three posts toward a sandy island. Waves run up the beach and foam rings form around the rocks." width="100%"></a>
+</p>
+
+<p align="center"><sub>Cozywater is developed by <b>Ohad Barzilay (Civax)</b> as part of the <b>CozyRaft</b> game, which is built on the <b>PlayDreams</b> harness.</sub></p>
 
 <!-- Ohad: your text here -->
 
-[![A wooden crate leaving a wake beside three posts and a sandy island](docs/media/island.jpg)](docs/media/island.mp4)
+## ✨ Features
 
-[Watch the lake demo · 5 seconds, MP4](docs/media/island.mp4) · [Getting started](docs/getting-started.md) · [API](docs/api/README.md) · [Benchmarks](#benchmarks)
+**🏖️ Shore**
+- Waves **run up the beach** as a thin, see-through sheet of water, then drain back.
+- **Broken foam lace** rides the leading edge and leaves a fading line behind.
+- **Wet sand** darkens where the water reached and dries between sets.
+- **Never in lockstep.** Every stretch of shore has its own timing, wave sets and broken crests, so the whole beach never breaks at once.
+- **Foam rings** form around rocks, posts and anything floating.
 
-## Run the pond
+**🌊 Surface**
+- Four presets, `pond`, `lake`, `river` and `sea`, with smooth blending between them.
+- Colour that follows depth: aqua shallows, turquoise shelf, deep blue water.
+- Procedural lakebed and riverbed. No textures to download.
 
-Use Node 24 and npm in this checkout. The examples use the local package and generate all scenery in code.
+**🪞 Light**
+- Planar reflections with soft, stylized ripples (not a mirror).
+- Follows your scene's sun, sky, fog, tone mapping and time of day automatically, or set it yourself with `water.setLighting()`.
+
+**🚣 Motion**
+- **Wakes** behind moving boats and boxes.
+- **Buoyancy:** `Floater` tilts and bobs objects on the same swell the shader draws.
+- **Currents:** height and flow queries on the CPU, so a log drifts with the river you see.
+
+**⚙️ Practical**
+- Low, Medium and High quality tiers, switchable at runtime.
+- Shoreline distance fields are built in a worker, so loading doesn't stall.
+- ES modules with TypeScript declarations. One peer dependency: `three`.
+
+## 📸 Examples
+
+<table>
+  <tr>
+    <td width="50%"><a href="examples/pond-floating-box/main.ts"><img src="docs/media/pond.jpg" alt="A wooden crate floating on rippled green water with sun glints"></a><br><b>Floating box.</b> Four buoyancy probes tilt a crate on the swell, and it leaves a wake.</td>
+    <td width="50%"><a href="examples/lake-shore-sdf/main.ts"><img src="docs/media/shore.jpg" alt="A sandy island in turquoise shallows with posts and a floating crate"></a><br><b>Island shallows.</b> Run-up, foam rings around posts and rocks, and wet sand drying.</td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="examples/river/main.ts"><img src="docs/media/river.jpg" alt="A river winding between sandy banks with a drifting log and white foam at the edges"></a><br><b>Following the current.</b> A log drifts with the same flow the surface shows.</td>
+    <td width="50%"><a href="docs/media/island.mp4"><img src="docs/media/hero.gif" alt="Animated island shallows"></a><br><b>In motion.</b> Five seconds of the lake demo (<a href="docs/media/island.mp4">MP4</a>).</td>
+  </tr>
+</table>
+
+Run them locally:
 
 ```sh
 npm ci
@@ -20,26 +80,27 @@ npm run build
 npm run dev
 ```
 
-Open the local URL printed by Vite. It takes you to the pond. Drag to orbit, scroll to zoom, or pause to inspect the water.
+## 📦 Install
 
-| Example | What to look for |
-|---|---|
-| [Floating box](examples/pond-floating-box/main.ts) | Four probes tilt a crate with the swell. The moving box leaves a wake. |
-| [Lake shore](examples/lake-shore-sdf/main.ts) | Waves break around posts, climb the beach in patches and leave a dark wet edge. |
-| [River](examples/river/main.ts) | A drifting log follows the same curved current as the surface. |
+> **0.1.0 is a preview and is not on npm yet.** Build the package from this repo for now: `npm pack --workspace cozywater`, then `npm install three ./cozywater-0.1.0.tgz`. See [Getting started](docs/getting-started.md).
 
-## Add water to a scene
+```sh
+npm install three cozywater   # once published
+```
 
-The 0.1.0 preview uses ES modules and a shared three.js peer (>=0.187 and <0.200). [Install the local archive and run a complete scene](docs/getting-started.md). This example assumes an existing WebGLRenderer, Scene and PerspectiveCamera.
+`three` is a peer dependency (r187 or later, below r200).
+
+## 🚀 Quick start
 
 ```js
 import { Water } from "cozywater";
 
+// renderer, scene and camera are your usual three.js objects
 const water = new Water({ renderer, scene, camera, bounds: { size: 128 }, preset: "lake" });
 await water.ready;
 
 let last = performance.now();
-renderer.setAnimationLoop(now => {
+renderer.setAnimationLoop((now) => {
   const dt = Math.max(0, (now - last) / 1000);
   last = now;
   water.update(dt);
@@ -47,100 +108,96 @@ renderer.setAnimationLoop(now => {
 });
 ```
 
-The surface follows scene lights and fog by default. Use `water.setLighting(env)` with a custom sky. Stop the loop and call `water.dispose()` on teardown.
+Make something float:
 
-- [Concepts](docs/concepts.md) covers calm, maps, queries, buoyancy, wakes and lighting.
-- [Shore guide](docs/shore.md) connects terrain, swash, foam and obstacles.
-- [Presets](docs/presets.md) lists the four looks and the render tiers.
-- TypeDoc covers [cozywater](docs/api/index/README.md), [cozywater/bake](docs/api/bake/README.md) and [cozywater/debug](docs/api/debug/README.md).
-- [Adoption](docs/adoption.md) describes the CozyRaft integration and how to verify a package swap.
-- [WebGPU roadmap](docs/webgpu-roadmap.md) outlines the proposed 0.2.0 backend.
+```js
+import { Floater } from "cozywater";
 
-## Benchmarks
-
-<!-- benchmark:start -->
-### NVIDIA T1200 Laptop GPU · driver 610.60 · Chrome 158.0.8127.108 · 1920×1080 window
-
-Measured 2026-12-16 with ANGLE D3D11, a 1904×929 CSS viewport and device scale 1. All tiers use the same laptop. Low, Medium and High render at 0.62×, 0.94× and 1.25×. Each row uses the opening camera of its demo or a stationary Highmere lake view at 08:00 in CozyRaft.
-
-All twelve runs averaged 59.96 fps. At Medium, the three demos exceeded the 2 ms water budget even before counting the terrain contribution. The measured game passes took 1.67 ms at the median. This single camera cannot establish the cost across the game.
-
-#### Warm GPU time in ms, median / p95
-
-Surface, planar mirror, wake and measured sum entries are median / p95 in milliseconds. The sum combines the three timed passes on each frame before computing percentiles. It includes reflected geometry and the High depth copy. Bands, foam and rings share the surface draw. Swash and drying sand share the opaque terrain shader. WebGL timers cannot separate those instructions. The main terrain draw and shared uploads are outside the sum. The draw and triangle counts are peaks across the three water passes combined.
-
-| Scene | Tier | Surface | Mirror | Wake | Shore alone | Measured sum | Water draws / triangles |
-|:---|:---|---:|---:|---:|---:|---:|---:|
-| Pond | Low | 0.99 / 2.84 | 0.22 / 2.32 | 0.06 / 2.63 | No bank | 2.08 / 5.14 | 3 / 1,726 |
-| Lake | Low | 1.03 / 1.96 | 0.72 / 2.02 | 0.08 / 1.03 | Unavailable | 2.05 / 4.26 | 5 / 214,702 |
-| River | Low | 0.75 / 1.10 | 1.24 / 2.30 | 0.09 / 0.91 | Unavailable | 2.12 / 3.99 | 5 / 314,602 |
-| CozyRaft | Low | 0.35 / 0.75 | 0.93 / 2.35 | 0.02 / 0.23 | Unavailable | 1.30 / 3.14 | 75 / 228,332 |
-| Pond | Medium | 2.21 / 4.95 | 0.26 / 1.95 | 0.10 / 2.43 | No bank | 3.02 / 6.10 | 3 / 1,726 |
-| Lake | Medium | 1.97 / 2.45 | 0.74 / 1.78 | 0.11 / 0.80 | Unavailable | 2.94 / 4.71 | 5 / 214,702 |
-| River | Medium | 1.11 / 1.79 | 0.40 / 2.19 | 0.10 / 2.31 | Unavailable | 2.35 / 4.59 | 5 / 314,602 |
-| CozyRaft | Medium | 0.65 / 0.66 | 0.99 / 1.05 | 0.03 / 0.22 | Unavailable | 1.67 / 2.99 | 81 / 238,136 |
-| Pond | High | 3.15 / 5.68 | 0.17 / 1.72 | 0.09 / 2.18 | No bank | 4.14 / 6.64 | 3 / 1,726 |
-| Lake | High | 2.84 / 3.77 | 0.32 / 1.84 | 0.07 / 0.23 | Unavailable | 3.37 / 5.54 | 5 / 214,702 |
-| River | High | 2.62 / 2.98 | 0.55 / 1.78 | 0.24 / 2.39 | Unavailable | 3.42 / 5.79 | 5 / 314,602 |
-| CozyRaft | High | 1.85 / 1.86 | 2.49 / 3.94 | 0.05 / 1.18 | Unavailable | 4.39 / 6.17 | 86 / 249,684 |
-
-#### Warm frame cadence
-
-Each scene ran two consecutive windows of at least 10 seconds under an exclusive GPU lock. The first measured animation frame intervals and whole-frame GPU time. The second measured water passes using sibling EXT_disjoint_timer_query_webgl2 queries. The two samples can differ in animation phase and GPU clock speed. Disjoint or unfocused runs fail.
-
-| Scene | Tier | FPS | Frame p50 / p95 / p99 (ms) | Max (ms) | GPU p50 / p95 (ms) | Frame draws / triangles | Frame / pass queries per scope |
-|:---|:---|---:|---:|---:|---:|---:|---:|
-| Pond | Low | 59.96 | 16.7 / 16.9 / 17 | 17.1 | 1.56 / 6.19 | 5 / 2,371 | 601 / 601 |
-| Lake | Low | 59.96 | 16.7 / 16.9 / 17 | 17.1 | 3.02 / 7.44 | 9 / 428,323 | 601 / 601 |
-| River | Low | 59.96 | 16.7 / 16.8 / 16.9 | 17.1 | 3.74 / 7.09 | 9 / 628,123 | 601 / 601 |
-| CozyRaft | Low | 59.96 | 16.7 / 16.9 / 17 | 17.4 | 3.54 / 7.52 | 131 / 420,533 | 601 / 601 |
-| Pond | Medium | 59.96 | 16.7 / 16.8 / 16.9 | 17.4 | 3.30 / 7.10 | 5 / 2,371 | 601 / 601 |
-| Lake | Medium | 59.96 | 16.7 / 16.8 / 16.9 | 17 | 2.94 / 7.06 | 9 / 428,323 | 601 / 601 |
-| River | Medium | 59.96 | 16.7 / 16.8 / 16.9 | 17 | 2.76 / 6.40 | 9 / 628,123 | 601 / 601 |
-| CozyRaft | Medium | 59.96 | 16.7 / 16.8 / 17 | 17.3 | 5.62 / 10.36 | 142 / 436,567 | 601 / 601 |
-| Pond | High | 59.96 | 16.7 / 16.8 / 16.9 | 17.1 | 2.96 / 7.11 | 5 / 2,371 | 601 / 601 |
-| Lake | High | 59.96 | 16.7 / 16.9 / 17.1 | 17.4 | 5.10 / 9.31 | 9 / 428,323 | 601 / 601 |
-| River | High | 59.96 | 16.7 / 16.9 / 17 | 17.5 | 5.24 / 9.74 | 9 / 628,123 | 601 / 601 |
-| CozyRaft | High | 59.96 | 16.7 / 16.8 / 17 | 19 | 7.19 / 10.81 | 153 / 474,341 | 601 / 601 |
-
-#### First draw and shader startup in ms
-
-One diagnostic sample per page. Each tier starts a fresh Chrome profile for the demos, visiting pond, lake and river in sequence. Each game run has its own profile. Browser and driver caches can carry over. These are first draws in fresh contexts, with no guarantee of a cold driver cache.
-
-The first draw runs through a blocking one-pixel readback. Compile and link are accumulated wall times for all shaders and programs up to that point, including synchronous status checks. In the game, precompilation starts before the first island warmup draw. In the demos most programs compile inside the draw. The columns overlap and should not be added. Serialization affects startup, so these diagnostics cannot predict player load times. All hooks are removed before warm measurements.
-
-| Scene | Tier | First draw | Compile | Link | Shaders / programs |
-|:---|:---|---:|---:|---:|---:|
-| Pond | Low | 842.9 | 288.5 | 408.9 | 8 / 4 |
-| Lake | Low | 763.4 | 140.4 | 463.6 | 12 / 6 |
-| River | Low | 297.5 | 141.6 | 9.5 | 12 / 6 |
-| CozyRaft | Low | 1079.0 | 638.0 | 7099.0 | 154 / 77 |
-| Pond | Medium | 1260.8 | 366.7 | 637.6 | 8 / 4 |
-| Lake | Medium | 826.3 | 180.2 | 483.5 | 12 / 6 |
-| River | Medium | 298.8 | 148.1 | 6.2 | 12 / 6 |
-| CozyRaft | Medium | 1644.8 | 656.4 | 8369.1 | 156 / 78 |
-| Pond | High | 950.8 | 325.8 | 476.0 | 8 / 4 |
-| Lake | High | 750.9 | 156.4 | 404.9 | 12 / 6 |
-| River | High | 331.4 | 169.3 | 6.2 | 12 / 6 |
-| CozyRaft | High | 1596.0 | 636.0 | 7328.0 | 156 / 78 |
-
-#### Reproduce the demos
-
-Install Chrome and use an idle T1200 with a 60 Hz display. Run `npm ci` and `npm run build`. Create a results directory and run each command separately, keeping Chrome focused.
-
-```sh
-npm run bench -- --tier=low --out=results
-npm run bench -- --tier=medium --out=results
-npm run bench -- --tier=high --out=results
+const float = new Floater(water, { points: "quad", radius: 0.5, tilt: 1 });
+water.addWakeSource({ object: boat, footprint: "box", radius: 0.5, halfLength: 1 });
 ```
 
-Run one GPU workload at a time. The original measurements used an external GPU lock. The standalone runner verifies the adapter and window size and requires an NVIDIA T1200. It saves per-tier PNGs, checks tier switching, contact depth, foam and shallow colours, then writes the JSON report. CI checks rendering without collecting timings. The CozyRaft rows use a private host with the same timer functions and require the game assets. The public runner covers the three standalone examples.
+Change the mood:
 
-For interactive viewing, run `npm run dev` after building. Drag to orbit, scroll to zoom and use Reset view to return to the measurement camera.
-<!-- benchmark:end -->
+```js
+water.setPreset("river", { blend: 4 });   // fade to a river look over 4 seconds
+```
 
-## Development
+Call `water.dispose()` when you tear the scene down.
 
-Run `npm test` for lint, type checks on the public declarations and unit tests. Run `npm run docs` to regenerate the TypeDoc pages and refresh the benchmark from [the measurement report](docs/demo-performance.md).
+## 📚 Documentation
 
-[Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE) · [Credits](NOTICE)
+| Guide | What it covers |
+|:--|:--|
+| [Getting started](docs/getting-started.md) | From a checkout to a floating box in a few minutes |
+| [Concepts](docs/concepts.md) | Calm, water maps, queries, buoyancy, wakes and lighting |
+| [Shore guide](docs/shore.md) | Connecting terrain, run-up, foam and obstacles |
+| [Presets and quality](docs/presets.md) | The four looks and the render tiers |
+| [API reference](docs/api/README.md) | `cozywater`, `cozywater/bake` and `cozywater/debug` |
+| [Adoption](docs/adoption.md) | How CozyRaft uses it, and how to verify a swap |
+| [WebGPU roadmap](docs/webgpu-roadmap.md) | The plan for the 0.2.0 backend |
+
+## ✅ Compatibility
+
+| | |
+|:--|:--|
+| WebGL2 | ✅ Supported |
+| WebGPU | 🚧 Planned for 0.2.0 |
+| three.js | ✅ r187 to r199 |
+| Desktop browsers | ✅ Tested in Chrome and Edge. Other WebGL2 browsers should work but are untested |
+| Mobile | ⚠️ Untested. Use the `low` tier |
+
+## ⚡ Performance
+
+Measured on an **NVIDIA T1200 Laptop GPU** (driver 610.60, Chrome 158, 1920×1080), using GPU timer queries over warm runs of at least 10 seconds. Times are the water's own GPU cost per frame, median / p95.
+
+| Scene | Low | Medium | High |
+|:--|--:|--:|--:|
+| Pond | 2.08 / 5.14 ms | 3.02 / 6.10 ms | 4.14 / 6.64 ms |
+| Lake shore | 2.05 / 4.26 ms | 2.94 / 4.71 ms | 3.37 / 5.54 ms |
+| River | 2.12 / 3.99 ms | 2.35 / 4.59 ms | 3.42 / 5.79 ms |
+| **CozyRaft (full game)** | **1.30 / 3.14 ms** | **1.67 / 2.99 ms** | **4.39 / 6.17 ms** |
+
+Every scene held **60 fps** on every tier. The demos cost more than the game because the water fills the whole screen at a close camera.
+
+The full breakdown (surface, reflections, wake, draw calls, triangles, frame times and shader startup) and how to reproduce it are in [docs/demo-performance.md](docs/demo-performance.md). Run it yourself with `npm run bench -- --tier=medium --out=results`.
+
+## ⚠️ Known limitations
+
+- WebGL2 only for now. WebGPU arrives in 0.2.0.
+- The shore run-up is drawn in your terrain's shader. You connect it through the [shore guide](docs/shore.md), so custom terrain materials need the documented hook.
+- The water is a stylized surface, not a fluid simulation. There are no splashes, spray particles or underwater views yet.
+- The benchmark runner is tuned for the reference GPU above.
+
+## 🗺️ Roadmap
+
+- [x] WebGL2 renderer with pond, lake, river and sea presets
+- [x] Shore run-up, foam lace, wet sand and natural wave timing
+- [x] Wakes, buoyancy and flow queries
+- [x] Host lighting and time-of-day sync
+- [ ] Objects visible below the surface in clear water
+- [ ] npm release
+- [ ] WebGPU backend with TSL (0.2.0)
+- [ ] Live demo page
+
+## 🛠️ Development
+
+```sh
+npm ci
+npm run build   # package and examples
+npm test        # lint, type checks and unit tests
+npm run docs    # regenerate the API reference
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and the [changelog](CHANGELOG.md).
+
+## 🙏 Credits
+
+- Built for and extracted from **CozyRaft**, a cozy raft game by Ohad Barzilay (Civax).
+- The shore look is inspired by the stylized beaches of cozy diorama games.
+- The planar reflection camera and oblique clipping follow three.js's `Reflector` (MIT).
+- All textures and scenery in the examples are generated in code. See [NOTICE](NOTICE).
+
+## 📄 License
+
+[MIT](LICENSE) © 2026 Ohad Barzilay (Civax)

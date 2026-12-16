@@ -10,7 +10,7 @@ const paths = execFileSync(
   .filter(Boolean);
 for (const path of paths) {
   if (/(^|\/)\.env|\.(key|pem|pfx|p12)$/i.test(path)) throw Error("Private file: " + path);
-  if (/^(examples|docs)\/.+\.(png|webp|jpg|webm|mp4)$/.test(path)) continue;
+  if (/^(examples|docs)\/.+\.(png|webp|jpg|gif|webm|mp4)$/.test(path)) continue;
   if (
     !/\.(ts|mjs|js|json|md|html|css|ya?ml)$|^(LICENSE|NOTICE|\.gitignore|\.gitattributes)$/.test(
       path,
