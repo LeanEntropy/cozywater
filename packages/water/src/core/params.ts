@@ -1,0 +1,239 @@
+// The water-kit parameter model: ONE set of knobs drives every water body (lake, river, fen,
+// sea, tunnel). A body is a WaterLook (art values) plus a few per-body facts (level, map).
+//
+// calm (0..1) is the shared wind dial, written as calm so 1 = glass:
+//   1.00  glass        pure mirror: no ripples, no swell, no glitter; sky + backdrop mirrored
+//   ~0.85 cat's paws   glass with drifting rippled patches
+//   ~0.55 gentle       rippled everywhere, broken sun/moon glitter path (today's "flatcalm")
+//   ~0.25 breeze       stronger ripples, wider glitter, more distortion
+//   0.00  choppy-ish   maximum chop (no whitecaps by design)
+// Every derived number below is a smooth function of calm, so calm can be animated freely.
+
+import * as THREE from "three";
+
+export interface WaterLook {
+  /** 0 = choppy-ish .. 1 = glass. The one shared dial. */
+  calm: number;
+  /** scattered colour of deep water (sRGB hex); the colour you see where the bed is gone */
+  deep: string;
+  /** scattered colour of shallow water (sRGB hex); the tint over the visible bed */
+  shallow: string;
+  /** absorption, 1/m: how fast the bed disappears. ~0.35 clear lake, 1.4 tannin fen */
+  absorb: number;
+  /** flow speed scale, m/s (multiplies the body's flow map or flowDir) */
+  flowSpeed: number;
+  /** flow direction in degrees when the body has no flow map (0 = +x, 90 = +z) */
+  flowDirDeg: number;
+  /** wind direction in degrees (ripple drift, cat's-paw drift) */
+  windDirDeg: number;
+  /** ripple size multiplier (1 = ~3.5 m tile) */
+  rippleScale: number;
+  /** reflection strength multiplier (1 = physical fresnel; >1 = more mirror, art) */
+  reflection: number;
+  /** extra base reflectance at glass (0..1): glass calm reads as a mirror even near the camera */
+  mirrorBoost: number;
+  /** sun/moon glitter multiplier */
+  glitter: number;
+  /** swell amplitude multiplier (sea only; 0 for lake/river/fen) */
+  swell: number;
+  /** rain-ring amount 0..1 */
+  rain: number;
+  /** night wake glow (sea-glow) 0..1 */
+  wakeGlow: number;
+  /** sRGB hex of the wake glow */
+  glowColor: string;
+  /** 0..1: how much sheltered shallows (near the bank) stay glassy while the open water ripples */
+  shelter: number;
+  /** sun scatter through the wave faces (the teal glow toward the sun), 0 = off */
+  scatter: number;
+  /** soft, broken foam where the water laps the shore, 0 = none */
+  shoreFoam: number;
+  /** foam of the wake field (stern wash, bow arms, round rocks), 0 = none */
+  wakeFoam: number;
+  /** depth (m) at which the swell reaches full height (it starts at 0.19 x this) */
+  swellDepth: number;
+  /** minimum ripple amplitude whatever the calm (so "calm" water still moves), 0..1 */
+  chop: number;
+}
+
+export const DEFAULT_LOOK: WaterLook = {
+  calm: 0.55,
+  deep: "#1f4f5e",
+  shallow: "#5fa8a0",
+  absorb: 0.45,
+  flowSpeed: 0,
+  flowDirDeg: -90,
+  windDirDeg: 30,
+  rippleScale: 1,
+  reflection: 1,
+  mirrorBoost: 0.35,
+  glitter: 1,
+  swell: 0,
+  rain: 0,
+  wakeGlow: 0,
+  glowColor: "#4fd8c8",
+  shelter: 0.6,
+  scatter: 0.6,
+  shoreFoam: 0.5,
+  wakeFoam: 0.8,
+  swellDepth: 8,
+  chop: 0,
+};
+
+/** numeric keys of WaterLook (blendable) */
+export const LOOK_NUM_KEYS = [
+  "calm",
+  "absorb",
+  "flowSpeed",
+  "flowDirDeg",
+  "windDirDeg",
+  "rippleScale",
+  "reflection",
+  "mirrorBoost",
+  "glitter",
+  "swell",
+  "rain",
+  "wakeGlow",
+  "shelter",
+  "scatter",
+  "shoreFoam",
+  "wakeFoam",
+  "swellDepth",
+  "chop",
+] as const;
+export const LOOK_COL_KEYS = ["deep", "shallow", "glowColor"] as const;
+
+const sstep = (a: number, b: number, x: number): number => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+/** Everything the shader needs that depends on calm, in one place (shader and docs agree). */
+export interface CalmDerived {
+  /** ripple normal amplitude */
+  ripple: number;
+  /** cat's-paw gate threshold on a 0..1 noise: >1 no patches, <0 everywhere */
+  paws: number;
+  /** reflection blur, in mip levels of the half-res reflection */
+  blur: number;
+  /** screen-space reflection distortion */
+  distort: number;
+  /** glitter (specular sparkle) amount */
+  glitter: number;
+  /** glitter spread: lower shininess = wider path */
+  shininess: number;
+  /** swell (Gerstner) amplitude scale */
+  swell: number;
+  /** how much of mirrorBoost applies */
+  glass: number;
+}
+
+export function deriveCalm(calm: number): CalmDerived {
+  const c = Math.min(1, Math.max(0, calm));
+  const w = 1 - c; // wind
+  return {
+    // zero at glass, a soft ramp through cat's paws, full at breeze
+    // inside a cat's paw the ripple is already clearly visible at w ~0.15
+    ripple: 0.7 * sstep(0.0, 0.25, w) + 0.3 * sstep(0.25, 1.0, w),
+    // coverage of the patch noise: none at calm >= 0.98, patchy around 0.85, everywhere by 0.7
+    paws: 1.0 - 1.4 * sstep(0.0, 0.35, w),
+    blur: 1.0 + 1.8 * sstep(0.0, 0.6, w),
+    distort: 0.25 + 0.95 * sstep(0.0, 1.0, w),
+    glitter: sstep(0.02, 0.35, w),
+    shininess: 900 - 760 * sstep(0.0, 1.0, w),
+    swell: sstep(0.05, 1.0, w),
+    glass: 1 - sstep(0.0, 0.45, w),
+  };
+}
+
+// ---------------------------------------------------------------------------------------
+// Swell: a small Gerstner set, identical on CPU (waterAt) and GPU (vertex shader).
+// Only the sea uses it (look.swell > 0); amplitudes are small: the cozy sea never gets steep.
+
+export interface Wave {
+  dirDeg: number;
+  length: number;
+  amp: number;
+  phase: number;
+}
+
+export const SWELL: Wave[] = [
+  { dirDeg: 80, length: 34, amp: 0.22, phase: 0.0 },
+  { dirDeg: 60, length: 19, amp: 0.12, phase: 1.7 },
+  { dirDeg: 115, length: 11, amp: 0.07, phase: 4.1 },
+  { dirDeg: 95, length: 6.5, amp: 0.035, phase: 2.3 },
+];
+export const N_SWELL = SWELL.length;
+const G = 9.81;
+
+/** a body's own wave set, padded / cut to N_SWELL (a padded wave
+ * has amplitude 0). The kit default is SWELL (the sea). */
+export function padWaves(waves: readonly Wave[]): Wave[] {
+  const out = waves.slice(0, N_SWELL).map((w) => ({ ...w }));
+  while (out.length < N_SWELL) out.push({ dirDeg: 0, length: 10, amp: 0, phase: 0 });
+  return out;
+}
+
+/** steepness of one wave of a set (0 for a padded, zero-amplitude wave) */
+const waveQ = (k: number, amp: number): number => (amp > 1e-6 ? 0.6 / (k * amp * N_SWELL) : 0);
+
+export function swellUniforms(waves: readonly Wave[] = SWELL): {
+  a: THREE.Vector4[];
+  b: THREE.Vector4[];
+} {
+  const a: THREE.Vector4[] = [];
+  const b: THREE.Vector4[] = [];
+  for (const w of padWaves(waves)) {
+    const k = (2 * Math.PI) / w.length;
+    const r = THREE.MathUtils.degToRad(w.dirDeg);
+    a.push(new THREE.Vector4(Math.cos(r), Math.sin(r), k, w.amp));
+    b.push(new THREE.Vector4(Math.sqrt(G * k), w.phase, waveQ(k, w.amp), 0));
+  }
+  return { a, b };
+}
+
+/** Gerstner height at a world (x, z) for a given amplitude scale (four fixed-point steps for
+ * the horizontal displacement; measured against the shader: <= 0.5 cm, test/parity). */
+export function swellHeight(
+  x: number,
+  z: number,
+  t: number,
+  ampScale: number,
+  waves: readonly Wave[] = SWELL,
+  orbit?: THREE.Vector2,
+): number {
+  if (ampScale <= 0) return 0;
+  const SWELL = waves;
+  let px = x;
+  let pz = z;
+  for (let it = 0; it < 4; it++) {
+    let dx = 0;
+    let dz = 0;
+    for (const w of SWELL) {
+      const k = (2 * Math.PI) / w.length;
+      const r = THREE.MathUtils.degToRad(w.dirDeg);
+      const cx = Math.cos(r);
+      const cz = Math.sin(r);
+      const A = w.amp * ampScale;
+      const Q = waveQ(k, w.amp);
+      const th = k * (cx * px + cz * pz) - Math.sqrt(G * k) * t + w.phase;
+      dx += Q * A * cx * Math.cos(th);
+      dz += Q * A * cz * Math.cos(th);
+    }
+    px = x - dx;
+    pz = z - dz;
+  }
+  let y = 0;
+  for (const w of SWELL) {
+    const k = (2 * Math.PI) / w.length;
+    const r = THREE.MathUtils.degToRad(w.dirDeg);
+    const th = k * (Math.cos(r) * px + Math.sin(r) * pz) - Math.sqrt(G * k) * t + w.phase;
+    if (orbit) {
+      const speed = waveQ(k, w.amp) * w.amp * ampScale * Math.sqrt(G * k) * Math.sin(th);
+      orbit.x += speed * Math.cos(r);
+      orbit.y += speed * Math.sin(r);
+    }
+    y += w.amp * ampScale * Math.sin(th);
+  }
+  return y;
+}

@@ -1,0 +1,208 @@
+import * as T from "three";
+import type { decodeBake } from "./bake/index.js";
+import type { WaterLook } from "./core/params.js";
+import { WaterQueries } from "./core/queries.js";
+import type { MapRect } from "./core/waterMap.js";
+import { applyBed, DEFAULT_BED, makeBedUniforms } from "./webgl2/bed.js";
+import { addDepthFoam } from "./webgl2/depthFoam.js";
+import { polarGrid } from "./webgl2/grid.js";
+import { extendShader, type WaterHook } from "./webgl2/hooks.js";
+import { PlanarReflection } from "./webgl2/reflection.js";
+import type { WakeSources } from "./webgl2/sources.js";
+import type { createShore } from "./webgl2/swash.js";
+
+export { Floater } from "./core/floater.js";
+export { WaterQueries } from "./core/queries.js";
+export { WakeSources } from "./webgl2/sources.js";
+
+import { type WaterEnv, WaterMaterial } from "./webgl2/waterMaterial.js";
+
+export interface RenderOptions {
+  bounds: MapRect;
+  shore: ReturnType<typeof createShore>;
+  map: Promise<ReturnType<typeof decodeBake>>;
+  queries?: WaterQueries;
+  fogChunk?: string;
+  reflection: {
+    width: number;
+    layers: number[];
+    detailLayer?: number;
+    onBegin?(): void;
+    onEnd?(): void;
+  };
+  sources: WakeSources;
+  depthFoam: () => boolean;
+  controls: { wakeGain: T.IUniform<number>; showWake: T.IUniform<boolean> };
+}
+interface SurfaceSettings {
+  full: boolean;
+  period: number;
+  reach: number;
+  shelf: number;
+  swell: number;
+  waves: number;
+  depthTint: T.Color;
+  absorption: number;
+}
+
+export class WaterRenderer {
+  protected disposed = false;
+  protected maps?: ReturnType<typeof decodeBake>;
+  readonly queries: WaterQueries;
+  readonly addObstacle: RenderOptions["shore"]["contacts"]["addObstacle"];
+  readonly addWakeSource: WakeSources["addWakeSource"];
+  addBody(body: import("./core/waterAt").WaterBody) {
+    return this.queries.addBody(body);
+  }
+  sample(x: number, z: number) {
+    return this.queries.sample(x, z);
+  }
+  heightAt(x: number, z: number) {
+    return this.queries.heightAt(x, z);
+  }
+  depthAt(x: number, z: number) {
+    return this.queries.depthAt(x, z);
+  }
+  normalAt(x: number, z: number, out?: T.Vector3) {
+    return this.queries.normalAt(x, z, out);
+  }
+  velocityAt(x: number, z: number, out?: T.Vector2) {
+    return this.queries.velocityAt(x, z, out);
+  }
+  shoreDistanceAt(x: number, z: number) {
+    return this.queries.shoreDistanceAt(x, z);
+  }
+  readonly mesh: T.Mesh<T.BufferGeometry, WaterMaterial>;
+  readonly reflection: PlanarReflection;
+  readonly ready: Promise<void>;
+  private readonly releaseDepth: () => void;
+  private lastTime = -Infinity;
+  private cycles = 0;
+  protected readonly options: RenderOptions;
+  constructor(options: RenderOptions) {
+    this.options = options;
+    const { reflection, shore, controls } = options;
+    this.reflection = new PlanarReflection(1, true, reflection.layers, reflection.detailLayer);
+    this.reflection.setSize(reflection.width, reflection.width * 0.625);
+    const mat = new WaterMaterial(options.fogChunk);
+    this.mesh = new T.Mesh(polarGrid(24, 230, 0.23, 0.32, 1.15), mat);
+    this.mesh.renderOrder = 1;
+    this.releaseDepth = addDepthFoam(this.mesh, options.depthFoam);
+    mat.transparent = false;
+    const { filmUniforms, shoreUniforms, contacts } = shore;
+    for (const key of ["tRipple", "uShallow", "uSkyHorizon", "uSkyZenith"]) {
+      const uniform = mat.uniforms[key];
+      if (uniform) filmUniforms[key] = uniform;
+    }
+    shoreUniforms.tLace.value = mat.uniforms.tFoam?.value;
+    Object.assign(mat.uniforms, shoreUniforms, contacts.contactUniforms, makeBedUniforms(), {
+      wakeGain: controls.wakeGain,
+      showWake: controls.showWake,
+    });
+    this.queries = options.queries ?? new WaterQueries();
+    this.addObstacle = contacts.addObstacle;
+    this.addWakeSource = options.sources.addWakeSource.bind(options.sources);
+    this.ready = options.map.then((maps) => {
+      if (this.disposed) {
+        maps.dispose();
+        return;
+      }
+      this.maps = maps;
+      shoreUniforms.tShore.value = maps.shore;
+      this.queries.install(maps, options.bounds);
+      mat.setMap(maps.tex, options.bounds);
+    });
+  }
+  extend(hook: WaterHook, glsl: string, uniforms: Record<string, T.IUniform> = {}) {
+    const mat = this.mesh.material;
+    mat.fragmentShader = extendShader(mat.fragmentShader, hook, glsl);
+    Object.assign(mat.uniforms, uniforms);
+    mat.needsUpdate = true;
+  }
+  setLighting(env: WaterEnv, shoreWhite = 0) {
+    this.mesh.material.setEnv(env);
+    this.options.shore.shoreUniforms.shoreLight.value
+      .copy(env.bodyLight)
+      .lerp(new T.Color(1, 1, 1), shoreWhite);
+  }
+  setSurface(look: WaterLook, t: number, s: SurfaceSettings) {
+    const mat = this.mesh.material;
+    mat.setDetail(s.full ? "full" : "low");
+    mat.setLook(look);
+    mat.time = t;
+    this.queries.time = t;
+    const dt = t - this.lastTime;
+    this.cycles = dt >= 0 && dt < 0.5 ? this.cycles + dt / s.period : t / s.period;
+    this.lastTime = t;
+    this.options.shore.shoreUniforms.shoreCycle.value.set(
+      this.cycles,
+      s.reach,
+      s.shelf,
+      s.full ? 0.9 : 0.6,
+    );
+    const u = mat.uniforms;
+    if (u.uSwellAmp) u.uSwellAmp.value = s.swell;
+    if (u.uRipple) u.uRipple.value *= s.waves;
+    if (u.uChop) u.uChop.value *= s.waves;
+    u.uDeep?.value.multiply(s.depthTint);
+    applyBed(u, { ...DEFAULT_BED, on: 1, absorbMul: s.absorption }, s.full);
+  }
+  render(
+    renderer: T.WebGLRenderer,
+    scene: T.Scene,
+    camera: T.PerspectiveCamera,
+    x: number,
+    z: number,
+    t: number,
+    passes: { mirror: boolean; field: boolean },
+    finish: () => void,
+  ) {
+    const { mesh, reflection, options } = this;
+    mesh.position.set(camera.position.x, 0, camera.position.z);
+    let reflected = false;
+    if (passes.mirror) {
+      const visible = mesh.visible;
+      mesh.visible = false;
+      try {
+        options.reflection.onBegin?.();
+        try {
+          reflected = reflection.render(renderer, scene, camera);
+        } finally {
+          options.reflection.onEnd?.();
+        }
+      } finally {
+        mesh.visible = visible;
+      }
+    }
+    mesh.material.setReflection(
+      reflected ? reflection.target.texture : null,
+      reflection.textureMatrix,
+    );
+    const field = options.sources.field;
+    if (passes.field) field.render(renderer, x, z, t);
+    mesh.material.setWakeField(passes.field ? field.target.texture : null, field.rect);
+    if (!reflected) scene.updateMatrixWorld();
+    mesh.updateMatrixWorld();
+    const update = scene.matrixWorldAutoUpdate;
+    scene.matrixWorldAutoUpdate = false;
+    try {
+      finish();
+    } finally {
+      scene.matrixWorldAutoUpdate = update;
+    }
+  }
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.maps?.dispose();
+    this.queries.clear();
+    this.options.shore.contacts.dispose();
+    this.options.sources.dispose();
+    this.mesh.removeFromParent();
+    this.mesh.material.uniforms.tBed?.value?.dispose();
+    this.mesh.material.dispose();
+    this.mesh.geometry.dispose();
+    this.reflection.dispose();
+    this.releaseDepth();
+  }
+}

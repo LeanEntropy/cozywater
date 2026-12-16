@@ -1,0 +1,88 @@
+import * as T from "three";
+import type { decodeBake } from "../bake/index.js";
+import { swellHeight } from "./params.js";
+import { shoreAt } from "./shoreDistance.js";
+import { resolveBody, swellFade, validateBodies, type WaterBody, waterAt } from "./waterAt.js";
+import type { MapRect } from "./waterMap.js";
+
+export class WaterQueries {
+  private bodies: WaterBody[] = [];
+  private distance: ((x: number, z: number) => number) | undefined;
+  time = 0;
+  private readonly base: Omit<WaterBody, "depthAt" | "flowAt">;
+  constructor(
+    base: Omit<WaterBody, "depthAt" | "flowAt"> = {
+      id: "water",
+      priority: 0,
+      level: 0,
+      flowSpeed: () => 0,
+      swellAmp: () => 0,
+    },
+  ) {
+    this.base = base;
+  }
+  get ready() {
+    return !!this.distance;
+  }
+  install({ cpu, shore }: ReturnType<typeof decodeBake>, rect: MapRect) {
+    if (this.ready) throw Error("Water map already installed");
+    this.addBody({
+      ...this.base,
+      depthAt: (x, z) => cpu.sample(x, z).depth,
+      flowAt: (x, z) => {
+        const v = cpu.sample(x, z);
+        return [v.flowX, v.flowZ];
+      },
+    });
+    const { data, width } = shore.image;
+    this.distance = (x, z) =>
+      shoreAt(data as Uint8Array, width, x - rect.x0, z - rect.z0, rect.sizeX / width, 4);
+  }
+  clear() {
+    this.bodies = [];
+    this.distance = undefined;
+  }
+  addBody(body: WaterBody) {
+    validateBodies([...this.bodies, body]);
+    this.bodies.push(body);
+    let active = true;
+    return {
+      remove: () => {
+        if (active) this.bodies = this.bodies.filter((b) => b !== body);
+        active = false;
+      },
+    };
+  }
+  sample(x: number, z: number, t = this.time) {
+    return waterAt(this.bodies, x, z, t);
+  }
+  heightAt(x: number, z: number) {
+    return this.sample(x, z).height;
+  }
+  depthAt(x: number, z: number) {
+    return this.sample(x, z).depth;
+  }
+  shoreDistanceAt(x: number, z: number) {
+    if (!this.distance) throw Error("Water map not ready");
+    return this.distance(x, z);
+  }
+  normalAt(x: number, z: number, out = new T.Vector3()) {
+    const center = this.sample(x, z);
+    if (!center.body) return out.set(0, 1, 0);
+    const h = (a: number, b: number) => {
+      const v = this.sample(a, b);
+      return v.body === center.body ? v.height : center.height;
+    };
+    const d = 0.01;
+    return out.set(h(x - d, z) - h(x + d, z), 2 * d, h(x, z - d) - h(x, z + d)).normalize();
+  }
+  velocityAt(x: number, z: number, out = new T.Vector2()) {
+    const b = resolveBody(this.bodies, x, z);
+    if (!b) return out.set(0, 0);
+    const [u, v] = b.flowAt(x, z);
+    out.set(u, v).multiplyScalar(b.flowSpeed());
+    const amp = b.swellAmp() * swellFade(b.depthAt(x, z), ...(b.swellFade?.() ?? [1.5, 8]));
+    swellHeight(x, z, this.time, amp, b.swellWaves?.(), out);
+    return out;
+  }
+}

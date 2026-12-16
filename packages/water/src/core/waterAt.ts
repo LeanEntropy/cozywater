@@ -1,0 +1,104 @@
+// waterAt(x, z): the CPU twin of every water body. The same depth, flow and
+// swell the shader draws, so a raft, a floating leaf or (later) a swimmer agree with the
+// picture. One call for all bodies.
+//
+// Overlaps: every body has a unique `priority` and
+// the wet body with the HIGHEST priority wins, whatever the array order (no first-wet rule).
+// Default ranks: river/channel 40 > fen 30 > lake 20 > sea 10 (narrow and flowing beats broad
+// and still, inland beats the sea), a body at a higher level placed above the ones it sits on.
+// The bake uses the same resolveBody() (waterMap.ts bakeLevelMap), so the map the shader reads
+// and this function agree on who owns every point. In production, depthAt/flowAt read the
+// baked map through its CPU twin (waterMap.ts mapBackedBodies): CPU == shader to 8-bit
+// precision, shown by tests/waterkit.spec.ts.
+//
+// Height = level + Gerstner swell x smoothstep(1.5, 8, depth). The shader also fades each
+// wave between 25 and 50 wavelengths from the camera; this twin is camera-independent, so it
+// matches the picture within ~160 m of the camera (the shortest wave, 6.5 m x 25).
+
+import { swellHeight, type Wave } from "./params.js";
+
+export interface WaterBody {
+  readonly id: string;
+  /** surface level (m) */
+  readonly level: number;
+  /** unique; the wet body with the highest priority owns a point (see the header) */
+  readonly priority: number;
+  /** depth below the level at (x, z); <= 0 means outside / dry */
+  depthAt(x: number, z: number): number;
+  /** unit-scaled flow (the water map's GB), multiplied by the body's flow speed */
+  flowAt(x: number, z: number): [number, number];
+  /** current flow speed m/s and swell amplitude (from the body's live look) */
+  flowSpeed(): number;
+  swellAmp(): number;
+  /** the body's own wave set (absent: the kit's SWELL) and the depths (m) between which
+   * its swell fades in (absent: 1.5 .. 8). The shader reads the same numbers (uWaveA/B, uSwellFade). */
+  swellWaves?(): readonly Wave[];
+  swellFade?(): readonly [number, number];
+}
+
+export interface WaterSample {
+  body: string | null;
+  height: number;
+  depth: number;
+  flowX: number;
+  flowZ: number;
+}
+
+/** Throws unless ids and priorities are unique and the priorities finite. Call once at load. */
+export function validateBodies(bodies: readonly WaterBody[]): void {
+  const ids = new Set<string>();
+  const pr = new Map<number, string>();
+  for (const b of bodies) {
+    if (ids.has(b.id)) throw new Error(`waterAt: duplicate body id "${b.id}"`);
+    ids.add(b.id);
+    if (!Number.isFinite(b.priority))
+      throw new Error(`waterAt: body "${b.id}" has a non-finite priority`);
+    const other = pr.get(b.priority);
+    if (other !== undefined)
+      throw new Error(`waterAt: bodies "${other}" and "${b.id}" share priority ${b.priority}`);
+    pr.set(b.priority, b.id);
+  }
+}
+
+/** The body that owns (x, z): the wet one with the highest priority, or null on dry land. */
+export function resolveBody(bodies: readonly WaterBody[], x: number, z: number): WaterBody | null {
+  let best: WaterBody | null = null;
+  for (const b of bodies) {
+    if (best && b.priority <= best.priority) continue;
+    if (b.depthAt(x, z) > 0) best = b;
+  }
+  return best;
+}
+
+export const swellFade = (depth: number, lo = 1.5, hi = 8): number => {
+  const t = Math.min(1, Math.max(0, (depth - lo) / (hi - lo)));
+  return t * t * (3 - 2 * t);
+};
+
+export function waterAt(
+  bodies: readonly WaterBody[],
+  x: number,
+  z: number,
+  t: number,
+): WaterSample {
+  const b = resolveBody(bodies, x, z);
+  if (!b) return { body: null, height: Number.NEGATIVE_INFINITY, depth: 0, flowX: 0, flowZ: 0 };
+  const depth = b.depthAt(x, z);
+  const [fx, fz] = b.flowAt(x, z);
+  const s = b.flowSpeed();
+  return {
+    body: b.id,
+    height:
+      b.level +
+      swellHeight(
+        x,
+        z,
+        t,
+        b.swellAmp() * swellFade(depth, ...(b.swellFade?.() ?? [1.5, 8])),
+        b.swellWaves?.(),
+      ),
+    depth,
+    flowX: fx * s,
+    flowZ: fz * s,
+  };
+}

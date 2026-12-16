@@ -1,0 +1,25 @@
+{
+  "name": "cozywater-workspace",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w cozywater",
+    "lint": "node tools/audit.mjs && node tools/lint.mjs && biome check packages/water/src",
+    "test": "npm run lint && tsc -p packages/water/test && vitest run",
+    "parity": "node tools/parity.mjs"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.4",
+    "@types/node": "^26.1.0",
+    "@types/three": "^0.187.0",
+    "typescript": "^6.0.3",
+    "vite": "^8.3.5",
+    "three": "0.187.0",
+    "vitest": "^4.0.0",
+    "playwright": "^1.64.1",
+    "@changesets/cli": "^2.29.7"
+  }
+}

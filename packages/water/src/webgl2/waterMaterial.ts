@@ -1,0 +1,738 @@
+import { MAP_DEPTH_RANGE } from "../core/waterMap.js";
+import { BED_GLSL, BED_UNIFORMS_GLSL } from "./bed.js";
+import { shoreline } from "./swash.js";
+// The unified water material.
+//
+// One ShaderMaterial covers the lake, the river ribbon, the fen
+// (zero flow, tannin), the tunnel stretch and the sea, through uniforms only:
+//
+//   calm 0..1 (params.ts deriveCalm)  ripple amplitude, cat's-paw patches, reflection blur and
+//                                     distortion, glitter, swell. 1 = a pure mirror.
+//   water map (waterMap.ts)           R depth under the surface, GB flow direction, A sun
+//                                     visibility (canopy shade). Baked once per body, CPU side.
+//   depth tint                        Beer-Lambert absorption over the visible bed: clear
+//                                     shallows -> teal -> deep, or tannin black for the fen.
+//   flow                              two-phase flow-map advection of the ripple layers
+//                                     (no stretching, works at flow 0).
+//   reflection source                 planar (reflection.ts: a half-res, layer-limited mirror
+//                                     render, mip-blurred by calm) or the analytic sky only.
+//   night                             no switch: the sun uniforms carry the moon, the glow
+//                                     uniforms carry the sea-glow wake.
+//   rain                              procedural rain rings.
+//   wake field (wakeField.ts)         any number of bodies (raft, later a swimmer) push
+//                                     ripples, Kelvin arms and a glow trail; one fetch here.
+//
+// The water is drawn alpha-blended over a real bed (straight alpha, tone-mapped colour):
+// final = a * water + (1 - a) * bed, a = F + (1 - F)(1 - T). The bed stays in the depth
+// buffer, so no scene copy or depth-texture pass is needed (the cheapest transparent-shallows
+// path on an iGPU). Swimming later: gl_FrontFacing false = the camera is under the surface;
+// a stub underwater branch is in place (set side = DoubleSide when the camera clamp lifts).
+
+import * as THREE from "three";
+import {
+  type CalmDerived,
+  DEFAULT_LOOK,
+  deriveCalm,
+  N_SWELL,
+  swellUniforms,
+  type WaterLook,
+  type Wave,
+} from "../core/params.js";
+import { makeFoamTexture, makeRippleTexture } from "./textures.js";
+
+// Keep shader constants after texture initialization for deterministic host bundles.
+
+import { MAP_SAMPLE_GLSL, SWELL_GLSL } from "../shaders/surface.glsl.js";
+
+const vertex = /* glsl */ `
+uniform float uTime;
+uniform float uLevel;
+uniform float uSwellAmp;
+uniform vec2 uSwellFade;    // depths (m) between which the swell fades in (CPU twin: waterAt)
+uniform mat4 uReflMatrix;
+varying vec3 vWorld;
+varying vec4 vRefl;
+varying vec3 vSwellN;
+varying float vDepth;
+varying vec2 vXZ0;          // the undisplaced point (the per-fragment swell normal reads it)
+varying vec3 vFlowSun;      // flow (unit-scaled) xy, sun visibility z: per vertex (the grid is
+                            // finer than the 2-3 m map near the camera; saves a fetch per pixel)
+
+${MAP_SAMPLE_GLSL}
+${SWELL_GLSL}
+void main() {
+  vec3 p = (modelMatrix * vec4(position, 1.0)).xyz;
+  p.y = uLevel;
+  vec2 xz = p.xz;
+  vXZ0 = xz;
+  vec4 m = mapSample(xz);
+  float depth = m.r * ${MAP_DEPTH_RANGE}.0;
+  vDepth = depth;
+  vFlowSun = vec3((m.gb * 255.0 - 128.0) / 127.0, m.a);
+  vec3 n = vec3(0.0, 1.0, 0.0);
+  // swell: fades out in shallow water and far from the camera
+  float amp = uSwellAmp * smoothstep(uSwellFade.x, uSwellFade.y, depth);
+  if (amp > 0.0) {
+    vec3 disp = swellDisp(xz, amp, length(xz - cameraPosition.xz), n);
+    p += disp;
+  }
+  vSwellN = n;
+  vWorld = p;
+  // the mirror is a plane at the water level: project the undisplaced point
+  vRefl = uReflMatrix * vec4(xz.x, uLevel, xz.y, 1.0);
+  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+}
+`;
+
+/** ripple slope per unit of amplitude (the texture's RG is normalised to an RMS of 1/3) */
+const RIPPLE_GAIN = "0.32";
+
+// Compile-time variants (material.defines, setDetail):
+//   WK_FRAG_SWELL  the swell's normal per fragment (crisp at any grid density), else per vertex
+//   WK_SCATTER     sun scatter through the wave faces
+//   WK_FOAM2       two noise fetches for the foam (lacy), else one
+// The Low tier compiles none of them (the cheap variant).
+const fragment = (fogChunk: string) => /* glsl */ `
+${BED_UNIFORMS_GLSL}
+${MAP_SAMPLE_GLSL}
+uniform float wakeGain;
+uniform bool showWake;
+${fogChunk}
+uniform float uTime;
+uniform float uLevel;
+uniform sampler2D tRipple;
+${shoreline}
+uniform sampler2D tContact;
+uniform vec2 contactOrigin;
+#ifdef CW_CONTROLS
+uniform vec3 cwFoam;
+#endif
+uniform sampler2D tFoam;        // RG: foam lace, foam body (textures.ts makeFoamTexture)
+uniform sampler2D tRefl;
+uniform float uReflSource;    // 1 planar, 0 analytic sky only
+uniform vec3 uDeep;
+uniform vec3 uShallow;
+uniform vec3 uBodyLight;       // ambient light on the water body (scene hemisphere, linear)
+uniform float uAbsorb;
+uniform vec2 uFlow;            // world flow (m/s) when there is no flow map
+uniform float uFlowSpeed;      // flow map scale (m/s)
+uniform float uFlowOn;         // 0: the body is still (cheaper ripple path)
+uniform vec2 uWind;            // unit wind direction
+uniform float uRippleScale;    // metres per ripple tile (x 2.4 the large layer, x 0.7 the fine one)
+uniform float uRipple;         // derived: ripple amplitude
+uniform float uChop;           // look: the least ripple whatever the calm
+uniform float uBreath;         // glass: a faint long undulation so the mirror lives
+uniform float uPaws;           // derived: cat's-paw gate threshold
+uniform float uReflBlur;       // derived: mip bias
+uniform float uDistort;        // derived: reflection distortion
+uniform float uReflection;     // look: reflection multiplier
+uniform float uMirror;         // derived: mirrorBoost * glass
+uniform float uShelter;        // look: glassy near the bank
+uniform float uScatter;        // look: sun scatter through the wave faces
+uniform highp sampler2D tShoreDepth;
+uniform vec2 shoreClip;
+uniform float uShoreFoam;      // look
+uniform float uWakeFoam;       // look
+uniform float uGlitter;        // derived * look
+uniform float uShininess;      // derived
+uniform vec3 uSunDir;          // sun or moon direction
+uniform vec3 uSunColor;        // sun or moon radiance (linear, x intensity)
+uniform vec3 uSkyZenith;       // analytic sky (fallback reflection)
+uniform vec3 uSkyHorizon;
+uniform vec3 uFogColor;
+uniform float uFogDensity;
+uniform float uRain;
+uniform vec3 uGlowColor;
+uniform float uWakeGlow;
+uniform sampler2D tWake;       // the wake / interaction field
+uniform vec4 uWakeRect;        // centre x, centre z, size, on
+uniform float uSwellAmp;
+uniform vec2 uSwellFade;
+#define N_SWELL ${N_SWELL}
+uniform vec4 uWaveA[N_SWELL];
+uniform vec4 uWaveB[N_SWELL];
+varying vec3 vWorld;
+varying vec4 vRefl;
+varying vec3 vSwellN;
+varying float vDepth;
+varying vec2 vXZ0;
+varying vec3 vFlowSun;
+
+float h12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+vec2 rip(vec2 uv) { return texture2D(tRipple, uv).rg * 2.0 - 1.0; }
+
+// two ripple layers at two scales crossing at an angle, each drifting with the wind, advected by
+// the flow (two-phase: the river's ripples run with the current and never stretch)
+vec2 rippleSlope(vec2 xz, vec2 flow, float t) {
+  vec2 drift = uWind * t;
+  float s1 = uRippleScale * 2.4;
+  float s2 = uRippleScale * 0.7;
+  mat2 R = mat2(0.80, 0.60, -0.60, 0.80);
+  vec2 res;
+  // still water (lake, fen, sea): one sample per layer, no flow phases (2 fetches, not 4)
+  if (uFlowOn < 0.5) {
+    res = rip((xz - drift * 0.42) / s1) + 0.65 * (rip((R * xz - drift * 0.3) / s2) * R);
+  } else {
+  const float PERIOD = 2.5;
+  float p0 = fract(t / PERIOD);
+  float p1 = fract(t / PERIOD + 0.5);
+  float w = abs(1.0 - 2.0 * p0);  // 1 when p0 restarts -> use layer 1 there
+  vec2 o0 = -flow * p0 * PERIOD;
+  vec2 o1 = -flow * p1 * PERIOD;
+  vec2 a0 = rip((xz + o0 - drift * 0.42) / s1);
+  vec2 a1 = rip((xz + o1 - drift * 0.42) / s1 + 0.5);
+  vec2 b0 = rip((R * (xz + o0) - drift * 0.3) / s2);
+  vec2 b1 = rip((R * (xz + o1) - drift * 0.3) / s2 + 0.5);
+  vec2 a = mix(a0, a1, w);
+  vec2 b = mix(b0, b1, w) * R;
+  res = a + 0.65 * b;
+  }
+  return res;
+}
+
+#ifdef WK_FRAG_SWELL
+// the swell's normal at the undisplaced point (the vertex shader's sum, per fragment); a wave fades
+// once it is finer than ~3 pixels (fp = the pixel's footprint on the water, m)
+vec3 swellNormal(vec2 xz, float amp, float fp) {
+  vec3 n = vec3(0.0, 1.0, 0.0);
+  for (int i = 0; i < N_SWELL; i++) {
+    vec4 a = uWaveA[i];
+    vec4 b = uWaveB[i];
+    float k = a.z;
+    float Lw = 6.2831853 / k;
+    float A = a.w * amp * (1.0 - smoothstep(Lw * 0.18, Lw * 0.45, fp));
+    float th = k * dot(a.xy, xz) - b.x * uTime + b.y;
+    float c = cos(th);
+    n.x -= a.x * k * A * c;
+    n.z -= a.y * k * A * c;
+    n.y -= b.z * k * A * sin(th);
+  }
+  return n;
+}
+#endif
+
+vec3 rainRings(vec2 xz, float t) {
+  vec3 s = vec3(0.0);
+  for (int l = 0; l < 2; l++) {
+    float fl = float(l);
+    vec2 g = xz / 0.85 + fl * vec2(0.37, 0.61);
+    vec2 id = floor(g);
+    vec2 f = fract(g) - 0.5;
+    // one hash per cell (centre jitter and phase derived from it): rain is ALU-bound
+    float r1 = h12(id + fl * 17.0);
+    vec2 c = (fract(vec2(r1 * 13.7, r1 * 71.3)) - 0.5) * 0.5;
+    float ph = fract(t * 0.85 + r1);
+    vec2 d = f - c;
+    float r = length(d);
+    float R = ph * 0.42;
+    float env = (1.0 - ph) * (1.0 - ph) * smoothstep(0.5, 0.35, r);
+    float x = (r - R) / 0.12;
+    float bump = max(0.0, 1.0 - x * x);
+    float ring = sin((r - R) * 55.0) * bump * bump;
+    s.xy += d / max(r, 1e-3) * ring * env;
+    s.z += abs(ring) * env;
+  }
+  return s;
+}
+
+// wake/interaction: one fetch from the field (wakeField.ts); RG slope, B intensity
+vec3 wake(vec2 xz) {
+  if (uWakeRect.w < 0.5) return vec3(0.0);
+  vec2 uv = (xz - uWakeRect.xy) / uWakeRect.z + 0.5;
+  if (uv.x <= 0.0 || uv.y <= 0.0 || uv.x >= 1.0 || uv.y >= 1.0) return vec3(0.0);
+  return texture2D(tWake, uv).rgb;
+}
+
+vec3 skyAnalytic(vec3 R) {
+  float h = clamp(R.y, 0.0, 1.0);
+  vec3 sky = mix(uSkyHorizon, uSkyZenith, pow(h, 0.55));
+  float sd = max(dot(R, normalize(uSunDir)), 0.0);
+  sky += uSunColor * (pow(sd, 900.0) * 6.0 + pow(sd, 12.0) * 0.08);
+  return sky;
+}
+
+void main() {
+#ifdef WK_DEBUG_FLAT
+  gl_FragColor = vec4(uDeep, 0.8);
+  return;
+#endif
+  float t = uTime;
+  vec3 toCam = cameraPosition - vWorld;
+  float dist = length(toCam);
+  vec3 V = toCam / dist;
+  vec3 L = normalize(uSunDir);
+
+  // --- the water map: depth, flow, sun visibility
+  vec4 mapped=mapSample(vWorld.xz);
+ float depth=mapped.r*${MAP_DEPTH_RANGE}.;
+ if(depth<.001)discard;
+  vec2 flow = ((mapped.gb*255.-128.)/127.) * uFlowSpeed + uFlow;
+  float sunVis = mapped.a;
+
+  // the pixel's footprint on the water (m): what the ripple mips and the swell can still resolve
+  vec2 fpv = fwidth(vWorld.xz);
+  float fp = max(fpv.x, fpv.y);
+
+  vec2 shoreUV=(vWorld.xz-shoreRect.xy)*shoreRect.zw;
+  vec4 bank=bankSample(shoreUV); float sd=bank.x;
+  float nearBank=1.-smoothstep(0.,shoreCycle.y,sd);
+  float crest=0.;
+  vec2 bankNormal=vec2(0.);
+  if(nearBank>0.){
+    bankNormal=bank.yz;
+    vec2 wave=arrival(vWorld.xz,bank.w);
+    float ph=fract(wave.x+sqrt(max(0.,sd))/1.6+.08);
+    #ifdef CW_CONTROLS
+    ph=fract(wave.x+sqrt(max(0.,sd))*cwFilm.z+.08);
+#endif
+    nearBank*=wave.y;
+    crest=smoothstep(0.,.08,ph)*(1.-smoothstep(.08,.30,ph))*nearBank;
+#ifdef CW_CONTROLS
+    crest*=cwWave.w;
+#endif
+  }
+  // --- normal: swell + ripples (gated by cat's paws and the bank's shelter) + rain + wakes
+  // shelter: the shallows under the bank stay glassy while the open water ripples
+  float open = mix(1.0, smoothstep(0.2, 3.0, depth), uShelter);
+  // cat's paws: patches of ripple the wind lays on glass (only sampled while patches exist).
+  // Streaks stretched along the wind and drifting with it, shaped by warped noise at two sizes
+  // (a few large, many small), feathered wide, fewer and smaller near the camera. pawShim is
+  // where a paw sits on glass: the surface below turns it into a sky-coloured shimmer.
+  float pawMask = 1.0;
+  float pawShim = 0.0;
+  if (uPaws > -0.12 && uPaws < 1.0) {
+    vec2 wd = normalize(uWind + vec2(1e-4, 0.0));
+    vec2 pw = vec2(dot(vWorld.xz, wd), dot(vWorld.xz, vec2(-wd.y, wd.x)));
+    pw.x -= length(uWind) * t * 0.9;
+    vec2 q = pw / vec2(130.0, 40.0);
+#ifdef WK_FRAG_SWELL
+    q += (texture2D(tRipple, pw / vec2(230.0, 95.0) + 0.37).ba - 0.5) * vec2(0.55, 0.3);
+    float paw = texture2D(tRipple, q).b * 0.6 + texture2D(tRipple, q * 3.1 + 0.19).a * 0.4;
+    paw = 0.5 + (paw - 0.5) * 1.7;
+#else
+    float paw = texture2D(tRipple, q).b;
+#endif
+    float thr = uPaws + 0.12 * (1.0 - smoothstep(10.0, 70.0, dist));
+    pawMask = smoothstep(thr - 0.08, thr + 0.26, paw);
+    pawShim = pawMask * smoothstep(-0.12, 0.15, uPaws) * step(0.001, uRipple);
+  } else if (uPaws >= 1.0) {
+    pawMask = 0.0;
+  }
+  float rippleAmt = max(uRipple * pawMask, uChop) * open;
+  float amp = uBreath + rippleAmt;
+  vec2 slope = vec2(0.0);
+#ifndef WK_DEBUG_NORIPPLE
+  if (amp > 0.001) slope = rippleSlope(vWorld.xz, flow, t) * amp * ${RIPPLE_GAIN};
+#endif
+  float rainE = 0.0;
+  // rings are sub-pixel past ~60 m (they would alias into speckle): fade, then skip the math
+  float rainK = uRain * (1.0 - smoothstep(35.0, 70.0, dist));
+  if (rainK > 0.001) {
+    vec3 rr = rainRings(vWorld.xz, t);
+    slope += rr.xy * rainK * 0.6;
+    rainE = rr.z * rainK;
+  }
+#ifdef WK_DEBUG_NOWAKE
+  vec3 wk = vec3(0.0);
+#else
+  vec3 wk = wake(vWorld.xz)*wakeGain;
+#endif
+  slope += wk.xy+bankNormal*crest*.12;
+#ifdef WK_FRAG_SWELL
+  vec3 nSw = swellNormal(vXZ0, uSwellAmp * smoothstep(uSwellFade.x, uSwellFade.y, depth) * 1.5, fp);
+#else
+  vec3 nSw = vSwellN;
+#endif
+  vec3 nS = normalize(nSw);
+  vec3 n = normalize(nS + vec3(-slope.x, 0.0, -slope.y));
+  // roughness 0..1: the ripple that is there, whether the pixel still resolves it or not (far
+  // water keeps its rough look when the ripple mips have gone flat: no far-field mirror)
+  float rough = clamp(rippleAmt + rainK * 0.5 + length(wk.xy) * 2.0, 0.0, 1.0);
+
+  // --- fresnel, with roughness: at a grazing angle the facets you see lean toward you, so rough
+  // water never reaches a full mirror at the horizon (the sky's reflection dims there)
+  float ndv = max(dot(n, V), 0.0);
+  float ndvR = min(1.0, ndv + rough * 0.14);
+  float F = 0.02 + 0.98 * pow(1.0 - ndvR, 5.0);
+  // glass (calm AND still here: no paw, sheltered) reads as a mirror even near the camera
+  F = mix(F, 1.0, uMirror * (1.0 - 0.75 * pawMask * step(0.001, uRipple) + 0.5 * pawShim) * (1.0 - 0.6 * rough * (1.0 - 0.7 * pawShim)));
+  F = clamp(F * uReflection, 0.0, 1.0);
+
+  // --- reflection: the mirror, pushed along the view by the wave normal (reflections stretch
+  // toward the viewer, hardly sideways) and blurred by the roughness
+  vec3 refl;
+  vec3 R = reflect(-V, n);
+  if (uReflSource > 0.5) {
+    vec2 ruv = vRefl.xy / vRefl.w;
+    vec2 fw = normalize(-V.xz + vec2(1e-5));
+    vec2 tilt = n.xz - nS.xz * 0.5;
+    float tSide = dot(tilt, vec2(-fw.y, fw.x));
+    float tView = dot(tilt, fw);
+    ruv += vec2(tSide * (0.25 + 0.75 * V.y), tView) * uDistort * 0.42;
+    ruv = clamp(ruv, 0.002, 0.998);
+    refl = texture2D(tRefl, ruv, uReflBlur + 1.6 * pawMask * uMirror + 3.0 * rough).rgb;
+  } else {
+    R.y = abs(R.y);
+    refl = skyAnalytic(R);
+  }
+  // a cat's paw scatters the mirror into open sky: a lighter, sky-coloured shimmer, not a hole
+  // in the reflection that shows the dark body
+  // (weaker far out: at a grazing angle a paw is squeezed into a thin band, and a bright one
+  // reads as a silver ribbon)
+  if (pawShim > 0.004)
+    refl = mix(refl, mix(uSkyHorizon, uSkyZenith, 0.4), 0.3 * pawShim * (1.0 - 0.65 * smoothstep(80.0, 320.0, dist)));
+
+  // --- the body: Beer-Lambert over the bed (path down and back, refracted view ray)
+  float cosT = sqrt(1.0 - (1.0 - V.y * V.y) / 1.777);
+  float path = depth / max(cosT, 0.05) + depth;
+  float T = exp(-uAbsorb * path);
+  float deepK = 1.0 - exp(-uAbsorb * depth * 1.4);
+  vec3 body = mix(uShallow, uDeep, deepK) * uBodyLight * mix(0.55, 1.0, sunVis);
+  // soft sun scatter on the body (backlit sides of swell read lighter)
+  body += uSunColor * uShallow * 0.04 * max(dot(nS, L), 0.0) * sunVis;
+#ifdef WK_SCATTER
+  // sun through the wave faces: looking toward the sun, the faces leaning at you glow the
+  // shallow colour (the life in a backlit ripple)
+  if (uScatter > 0.001) {
+    vec2 vh = normalize(V.xz + vec2(1e-5));
+    float toSun = max(dot(vh, -normalize(L.xz + vec2(1e-5))), 0.0);
+    float face = clamp(dot(n.xz, vh) * 5.0 + 0.15, 0.0, 1.0);
+    body += uSunColor * uShallow * uScatter * (0.05 + 0.3 * toSun * toSun) * face * sunVis
+      * smoothstep(-0.02, 0.12, L.y);
+  }
+#endif
+
+  // --- sun / moon glitter: normalised Blinn-Phong on the rippled normal
+  vec3 glit = vec3(0.0);
+  if (uGlitter > 0.001) {
+    vec3 H = normalize(L + V);
+    float ndh = max(dot(n, H), 0.0);
+    // where the pixel no longer resolves the ripple the lobe widens instead (a broken streak far
+    // out, not a second sun disc)
+    float sh = mix(uShininess, 150.0, rough * smoothstep(0.05, 0.6, fp / uRippleScale));
+    float spec = min(pow(ndh, sh) * (sh + 8.0) / 70.0, 3.0) * 0.6;
+    // no glitter where the water is glass (the mirror already holds the sharp disc)
+    float roughG = smoothstep(0.02, 0.12, amp * 0.4 + length(wk.xy) * 0.3);
+    glit = uSunColor * spec * uGlitter * roughG * sunVis * smoothstep(-0.02, 0.05, L.y);
+  }
+
+  // --- composite (straight alpha)
+  vec3 water = (1.0 - F) * (1.0 - T) * body + F * refl;
+  water += uSkyHorizon * rainE * 0.12;
+  float a = F + (1.0 - F) * (1.0 - T);
+  ${BED_GLSL}
+  if(sd<12.){
+    float shelf=smoothstep(shoreCycle.z-.7,shoreCycle.z+.55,max(depth,sd*.41));
+    vec3 tint=mix(uShallow*vec3(.55,1.28,1.08),uDeep*vec3(.8,.92,1.12),shelf)*shoreLight;
+    // The bed is opaque in this renderer. Preserve its contribution even
+    // where the generic water material fades alpha to zero.
+    a=mix(a,1.,1.-smoothstep(1.,2.,sd));
+    float clarity=smoothstep(.07,.52,V.y)*(1.-smoothstep(4.5,9.,sd));
+    water=mix(water,tint,clarity*(.21+.33*shelf+.1*nearBank));
+    water+=uShallow*uBodyLight*crest*.15;
+    float join=(1.-smoothstep(0.,.85,sd))*(1.-smoothstep(36.,84.,dist));
+    vec3 foot=mix(swashBody(uShallow),refl,.012+.18*pow(1.-clamp(V.y,0.,1.),4.));
+    water=mix(water,foot,join*.89);
+  }
+  float shore = smoothstep(0.0, 0.15, depth);
+  // wake: a faint lift by day, the sea-glow at night
+  vec3 glow = vec3(0.0);
+  if (uWakeGlow > 0.0) {
+    // sparks in the churn, not a lit sheet: two noise taps multiplied, the field only gates them
+    float gA = texture2D(tRipple, vWorld.xz / 1.3 + t * 0.05).a;
+    float gB = texture2D(tRipple, vWorld.xz / 0.47 - t * 0.03).b;
+    glow = uGlowColor * min(wk.z, 1.0) * uWakeGlow * (0.03 + 0.4 * smoothstep(0.42, 0.8, gA * 0.55 + gB * 0.45));
+  }
+  water += glit + glow;
+  a = clamp(a + dot(glit + glow, vec3(0.33)), 0.0, 1.0) * (sd<12.?1.:shore);
+
+  // --- foam: the wake (stern wash, bow arms, the hull's contact line, rocks), the lapping shore,
+  // riffles where fast water runs shallow. Soft and broken by noise: it dissolves, never a line.
+  float foamFar = 1.0 - smoothstep(70.0, 170.0, dist);
+  float lip=1.-smoothstep(0.,.25+.42*crest,sd);
+  vec2 contactUV=(vWorld.xz-contactOrigin)/64.;
+  float edgeDist=max(abs(contactUV.x-.5),abs(contactUV.y-.5));
+  float contact=0.;
+  if(edgeDist<.5) contact=texture2D(tContact,contactUV).r*(1.-smoothstep(.38,.49,edgeDist));
+  if(shoreClip.x>0. && dist<55.){
+    float z=texelFetch(tShoreDepth,ivec2(gl_FragCoord.xy),0).r;
+#ifdef USE_REVERSED_DEPTH_BUFFER
+    float denom=mix(shoreClip.x,shoreClip.y,z);
+#else
+    float denom=mix(shoreClip.y,shoreClip.x,z);
+#endif
+    float opaque=shoreClip.x*shoreClip.y/denom;
+    float gap=opaque-1./gl_FragCoord.w;
+    contact=max(contact,.68*step(-.002,gap)*(1.-smoothstep(.015,.28,gap))*(1.-smoothstep(35.,55.,dist)));
+  }
+  float shoreBand=max(lip*(.19+.31*nearBank),crest*.65)*(1.-smoothstep(24.,85.,dist));
+
+  float spd = length(flow);
+  float riffle = smoothstep(0.35, 1.0, spd) * (1.0 - smoothstep(0.12, 0.9, depth));
+  float wakeF = wk.z * uWakeFoam+contact*(.85+.17*sin(dot(vWorld.xz,vec2(1.72,1.16))+6.283*shoreCycle.x)+.1*crest);
+  #ifdef CW_CONTROLS
+  shoreBand*=cwFoam.x;
+  wakeF*=cwFoam.z;
+  riffle*=cwFoam.z;
+#endif
+  float foamNeed = (shoreBand * uShoreFoam + riffle + wakeF) * foamFar;
+  // cozywater:foam
+  if (foamNeed > 0.004) {
+    vec2 fuv = vWorld.xz / 1.9 - flow * t * 0.35 + uWind * t * 0.03;
+    vec2 fm = texture2D(tFoam, fuv).rg;
+#ifdef WK_FOAM2
+    fm = fm * 0.6 + texture2D(tFoam, fuv * 2.3 + vec2(0.37, t * 0.015)).gr * 0.4;
+#endif
+    // erosion: thick foam shows its body, thin foam only the lace between the bubbles, none at 0
+    float amt = clamp(wakeF + shoreBand * uShoreFoam * 0.8 + riffle * 0.8, 0.0, 1.0);
+    amt*=mix(1.,.42+.75*fm.g,smoothstep(0.,.4,shoreBand+contact));
+    #ifdef CW_CONTROLS
+    amt=pow(max(amt,.00001),cwFoam.y);
+#endif
+    float pat = mix(fm.r, max(fm.r, fm.g), smoothstep(0.35, 0.9, amt));
+    float foamK = smoothstep(0.88 - amt * 1.3, 1.26 - amt * 1.3, pat) * smoothstep(0.02, 0.1, amt);
+    foamK = clamp(foamK * (0.5 + 0.35 * fm.g), 0.0, 0.8) * foamFar;
+    vec3 foamCol = (uBodyLight * 0.95 + uSunColor * max(L.y, 0.0) * 0.22 * sunVis) * vec3(0.95, 0.97, 1.0);
+    foamCol=mix(foamCol,shoreLight,smoothstep(0.,.2,contact+shoreBand));
+    water = mix(water, foamCol * max(a, foamK), foamK);
+    a = max(a, foamK * smoothstep(0.0, 0.03, depth));
+  }
+  // cozywater:beforeColor
+  vec3 col = water / max(a, 1e-3);
+  col = mix(col, water, step(a, 1e-3));
+
+  float fogF = extinction(dist,vWorld.y,uFogDensity);
+  col = mix(col, airLight(uFogColor,-V,L), fogF);
+  a = mix(a, 1.0, fogF * shore);
+
+  // swimming later: the camera under the surface sees the deep colour (Snell window TBD)
+  if (!gl_FrontFacing) { col = uDeep * uBodyLight; a = 1.0; }
+
+  // cozywater:afterColor
+ if(showWake)col=vec3(abs(wk.xy),wk.z);
+ gl_FragColor=vec4(col,1.);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
+/** the shader variant. "full": per-fragment swell normals, sun scatter, two-fetch foam;
+ * "low" (the Intel tier): none of them (the swell's normal per vertex, one foam fetch). */
+export type WaterDetail = "full" | "low";
+
+const lin = (hex: string): THREE.Color => new THREE.Color(hex); // ColorManagement: sRGB hex -> linear
+
+export interface WaterEnv {
+  sunDir: THREE.Vector3;
+  /** linear radiance of the sun or moon (colour x intensity) */
+  sunColor: THREE.Color;
+  bodyLight: THREE.Color;
+  skyZenith: THREE.Color;
+  skyHorizon: THREE.Color;
+  fogColor: THREE.Color;
+  fogDensity: number;
+}
+
+export class WaterMaterial extends THREE.ShaderMaterial {
+  readonly look: WaterLook = { ...DEFAULT_LOOK };
+  derived: CalmDerived = deriveCalm(DEFAULT_LOOK.calm);
+  private readonly rippleTex: THREE.DataTexture;
+  private readonly foamTex: THREE.DataTexture;
+
+  /** anisotropy of the ripple texture: 1 is cheapest on an iGPU (mips do the far fade) */
+  constructor(
+    fogChunk = `
+float extinction(float d,float y,float k){return 1.-exp(-d*d*k*k);}
+vec3 airLight(vec3 fog,vec3 viewDir,vec3 lightDir){return fog;}`,
+    anisotropy = 1,
+  ) {
+    const sw = swellUniforms();
+    const ripple = makeRippleTexture(anisotropy);
+    const foam = makeFoamTexture();
+    super({
+      name: "WaterKit",
+      vertexShader: vertex,
+      fragmentShader: fragment(fogChunk),
+      transparent: true,
+      depthWrite: true,
+      side: THREE.FrontSide,
+      uniforms: {
+        uTime: { value: 0 },
+        uLevel: { value: 0 },
+        uSwellAmp: { value: 0 },
+        uSwellFade: { value: new THREE.Vector2(1.5, 8) },
+        uWaveA: { value: sw.a },
+        uWaveB: { value: sw.b },
+        uReflMatrix: { value: new THREE.Matrix4() },
+        tMap: { value: null },
+        uMapRect: { value: new THREE.Vector4(0, 0, 1, 1) },
+        uMapOn: { value: 0 },
+        uDefaultDepth: { value: 40 },
+        tRipple: { value: ripple },
+        tFoam: { value: foam },
+        tRefl: { value: null },
+        uReflSource: { value: 0 },
+        uDeep: { value: new THREE.Color() },
+        uShallow: { value: new THREE.Color() },
+        uBodyLight: { value: new THREE.Color(1, 1, 1) },
+        uAbsorb: { value: 0.45 },
+        uFlow: { value: new THREE.Vector2() },
+        uFlowSpeed: { value: 0 },
+        uFlowOn: { value: 0 },
+        uWind: { value: new THREE.Vector2(1, 0) },
+        uRippleScale: { value: 3.5 },
+        uRipple: { value: 0.5 },
+        uChop: { value: 0 },
+        uShelter: { value: 0 },
+        uScatter: { value: 0 },
+        uShoreFoam: { value: 0 },
+        uWakeFoam: { value: 0 },
+        uBreath: { value: 0.025 },
+        uPaws: { value: 0 },
+        uReflBlur: { value: 1 },
+        uDistort: { value: 1 },
+        uReflection: { value: 1 },
+        uMirror: { value: 0 },
+        uGlitter: { value: 1 },
+        uShininess: { value: 400 },
+        uSunDir: { value: new THREE.Vector3(0, 0.3, -1).normalize() },
+        uSunColor: { value: new THREE.Color(3, 2.6, 2.2) },
+        uSkyZenith: { value: new THREE.Color(0.2, 0.35, 0.7) },
+        uSkyHorizon: { value: new THREE.Color(0.7, 0.75, 0.8) },
+        uFogColor: { value: new THREE.Color(0.7, 0.75, 0.8) },
+        uFogDensity: { value: 0.001 },
+        uRain: { value: 0 },
+        uGlowColor: { value: new THREE.Color() },
+        uWakeGlow: { value: 0 },
+        tWake: { value: null },
+        uWakeRect: { value: new THREE.Vector4(0, 0, 64, 0) },
+      },
+    });
+    this.rippleTex = ripple;
+    this.foamTex = foam;
+    this.setLook(DEFAULT_LOOK);
+  }
+
+  private u<T>(name: string): { value: T } {
+    const e = this.uniforms[name];
+    if (!e) throw new Error(`water uniform ${name} missing`);
+    return e as { value: T };
+  }
+
+  /** Apply a (possibly blended) look. Cheap: call every frame while blending. */
+  setLook(look: Partial<WaterLook>): void {
+    Object.assign(this.look, look);
+    const k = this.look;
+    const d = deriveCalm(k.calm);
+    this.derived = d;
+    this.u<THREE.Color>("uDeep").value.copy(lin(k.deep));
+    this.u<THREE.Color>("uShallow").value.copy(lin(k.shallow));
+    this.u<THREE.Color>("uGlowColor").value.copy(lin(k.glowColor));
+    this.u<number>("uAbsorb").value = k.absorb;
+    const fr = THREE.MathUtils.degToRad(k.flowDirDeg);
+    this.u<number>("uFlowSpeed").value = k.flowSpeed;
+    this.u<number>("uFlowOn").value = k.flowSpeed > 1e-3 ? 1 : 0;
+    // a body with a flow map takes its direction from the map; flowDirDeg is for map-less bodies
+    this.u<THREE.Vector2>("uFlow")
+      .value.set(Math.cos(fr), Math.sin(fr))
+      .multiplyScalar(this.u<number>("uMapOn").value > 0.5 ? 0 : k.flowSpeed);
+    const wr = THREE.MathUtils.degToRad(k.windDirDeg);
+    this.u<THREE.Vector2>("uWind").value.set(Math.cos(wr), Math.sin(wr));
+    this.u<number>("uRippleScale").value = 3.5 * k.rippleScale;
+    this.u<number>("uRipple").value = d.ripple;
+    this.u<number>("uPaws").value = d.paws;
+    this.u<number>("uReflBlur").value = d.blur;
+    this.u<number>("uDistort").value = d.distort;
+    this.u<number>("uReflection").value = k.reflection;
+    this.u<number>("uMirror").value = k.mirrorBoost * d.glass;
+    this.u<number>("uGlitter").value = d.glitter * k.glitter;
+    this.u<number>("uShininess").value = d.shininess;
+    this.u<number>("uSwellAmp").value = d.swell * k.swell;
+    this.u<number>("uRain").value = k.rain;
+    this.u<number>("uWakeGlow").value = k.wakeGlow;
+    this.u<number>("uChop").value = k.chop;
+    this.u<number>("uShelter").value = k.shelter;
+    this.u<number>("uScatter").value = k.scatter;
+    this.u<number>("uShoreFoam").value = k.shoreFoam;
+    this.u<number>("uWakeFoam").value = k.wakeFoam;
+    this.u<THREE.Vector2>("uSwellFade").value.set(k.swellDepth * 0.1875, k.swellDepth);
+  }
+
+  /** the body's own wave set (the default is the kit's SWELL). */
+  setWaves(waves: readonly Wave[]): void {
+    const sw = swellUniforms(waves);
+    const a = this.u<THREE.Vector4[]>("uWaveA").value;
+    const b = this.u<THREE.Vector4[]>("uWaveB").value;
+    for (let i = 0; i < N_SWELL; i++) {
+      a[i]?.copy(sw.a[i] as THREE.Vector4);
+      b[i]?.copy(sw.b[i] as THREE.Vector4);
+    }
+  }
+
+  /** the shader variant (a recompile when it changes). */
+  setDetail(d: WaterDetail): void {
+    if (d === this.detail) return;
+    this.detail = d;
+    this.defines = d === "full" ? { WK_FRAG_SWELL: 1, WK_SCATTER: 1, WK_FOAM2: 1 } : {};
+    this.needsUpdate = true;
+  }
+  detail: WaterDetail = "low";
+
+  setEnv(env: WaterEnv): void {
+    this.u<THREE.Vector3>("uSunDir").value.copy(env.sunDir).normalize();
+    this.u<THREE.Color>("uSunColor").value.copy(env.sunColor);
+    this.u<THREE.Color>("uBodyLight").value.copy(env.bodyLight);
+    this.u<THREE.Color>("uSkyZenith").value.copy(env.skyZenith);
+    this.u<THREE.Color>("uSkyHorizon").value.copy(env.skyHorizon);
+    this.u<THREE.Color>("uFogColor").value.copy(env.fogColor);
+    this.u<number>("uFogDensity").value = env.fogDensity;
+  }
+
+  setMap(
+    map: THREE.Texture | null,
+    rect?: { x0: number; z0: number; sizeX: number; sizeZ: number },
+  ): void {
+    this.u<THREE.Texture | null>("tMap").value = map;
+    this.u<number>("uMapOn").value = map ? 1 : 0;
+    if (rect)
+      this.u<THREE.Vector4>("uMapRect").value.set(rect.x0, rect.z0, 1 / rect.sizeX, 1 / rect.sizeZ);
+    this.setLook({});
+  }
+
+  setReflection(tex: THREE.Texture | null, matrix?: THREE.Matrix4): void {
+    this.u<THREE.Texture | null>("tRefl").value = tex;
+    this.u<number>("uReflSource").value = tex ? 1 : 0;
+    if (matrix) this.u<THREE.Matrix4>("uReflMatrix").value.copy(matrix);
+  }
+
+  /** the wake / interaction field this body reads (null: none) */
+  setWakeField(tex: THREE.Texture | null, rect?: THREE.Vector4): void {
+    this.u<THREE.Texture | null>("tWake").value = tex;
+    const r = this.u<THREE.Vector4>("uWakeRect").value;
+    if (rect) r.copy(rect);
+    r.w = tex ? 1 : 0;
+  }
+
+  set level(y: number) {
+    this.u<number>("uLevel").value = y;
+  }
+  get level(): number {
+    return this.u<number>("uLevel").value;
+  }
+  set time(t: number) {
+    this.u<number>("uTime").value = t;
+  }
+  set defaultDepth(d: number) {
+    this.u<number>("uDefaultDepth").value = d;
+  }
+
+  override dispose(): void {
+    this.rippleTex.dispose();
+    this.foamTex.dispose();
+    super.dispose();
+  }
+}

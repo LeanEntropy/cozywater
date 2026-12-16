@@ -1,0 +1,109 @@
+// Squared Euclidean distance by separable lower envelopes of parabolas.
+// A finite sentinel handles scan lines containing no sites.
+export function shoreDistance(wet: Uint8Array, width: number, step = 1) {
+  const height = wet.length / width;
+  const n = Math.max(width, height);
+  const sites = new Int32Array(n),
+    starts = new Float64Array(n + 1),
+    f = new Float64Array(n);
+  const d = new Float32Array(wet.length),
+    result = new Uint8Array(wet.length);
+  function line(offset: number, stride: number, count: number) {
+    let k = 0;
+    sites[0] = 0;
+    starts[0] = -Infinity;
+    starts[1] = Infinity;
+    f[0] = d[offset] ?? 0;
+    for (let q = 1; q < count; q++) {
+      f[q] = d[offset + q * stride] ?? 0;
+      let cross: number;
+      for (;;) {
+        const i = sites[k] ?? 0;
+        cross = ((f[q] ?? 0) - (f[i] ?? 0)) / (2 * (q - i)) + (q + i) / 2;
+        if (cross > (starts[k] ?? 0)) break;
+        k--;
+      }
+      sites[++k] = q;
+      starts[k] = cross;
+      starts[k + 1] = Infinity;
+    }
+    k = 0;
+    for (let q = 0; q < count; q++) {
+      while ((starts[k + 1] ?? 0) < q) k++;
+      const i = sites[k] ?? 0;
+      d[offset + q * stride] = (f[i] ?? 0) + (q - i) ** 2;
+    }
+  }
+  for (const target of [0, 1]) {
+    for (let i = 0; i < wet.length; i++) d[i] = wet[i] === target ? 0 : 1e9;
+    for (let j = 0; j < height; j++) line(j * width, 1, width);
+    for (let i = 0; i < width; i++) line(i, width, height);
+    for (let i = 0; i < wet.length; i++)
+      if (wet[i] !== target) {
+        const distance = (Math.sqrt(d[i] ?? 0) - 0.5) * step * (target ? -1 : 1);
+        result[i] = Math.round(Math.max(0, Math.min(1, (distance + 4) / 32)) * 255);
+      }
+  }
+  return result;
+}
+
+export function shoreAt(
+  data: Uint8Array,
+  width: number,
+  x: number,
+  z: number,
+  step = 1,
+  stride = 1,
+) {
+  const height = data.length / (width * stride);
+  if (x < 0 || z < 0 || x > width * step || z > height * step) return 28;
+  const u = x / step - 0.5,
+    v = z / step - 0.5,
+    i = Math.floor(u),
+    j = Math.floor(v);
+  const read = (a: number, b: number) =>
+    data[
+      stride * (Math.max(0, Math.min(height - 1, b)) * width + Math.max(0, Math.min(width - 1, a)))
+    ] ?? 0;
+  const row = (b: number) => read(i, b) * (1 - u + i) + read(i + 1, b) * (u - i);
+  return ((row(j) * (1 - v + j) + row(j + 1) * (v - j)) * 32) / 255 - 4;
+}
+
+// Store the seaward gradient and the 5 m neighbourhood's curvature beside
+// distance. Positive curvature exposes a headland, negative shelters a bay.
+export function shoreField(d: Uint8Array, w: number, res: number) {
+  const out = new Uint8Array(d.length * 4),
+    h = d.length / w,
+    k = 5 * res;
+  for (let i = 0; i < d.length; i++) {
+    const v = d[i] ?? 0;
+    out[4 * i] = v;
+    if (v > 120) continue;
+    const x = i % w,
+      z = Math.floor(i / w);
+    const dx = (d[i + res] ?? v) - (d[i - res] ?? v),
+      dz = (d[i + w * res] ?? v) - (d[i - w * res] ?? v);
+    const scale = 127 / Math.max(1, Math.hypot(dx, dz));
+    out[4 * i + 1] = Math.round(128 + dx * scale);
+    out[4 * i + 2] = Math.round(128 + dz * scale);
+    const curve =
+      x >= k && x < w - k && z >= k && z < h - k
+        ? (d[i + k] ?? v) + (d[i - k] ?? v) + (d[i + w * k] ?? v) + (d[i - w * k] ?? v) - 4 * v
+        : 0;
+    out[4 * i + 3] = Math.min(255, Math.max(0, 128 + curve * 5));
+  }
+  return out;
+}
+
+// CPU twin of swash.ts, also used by the shore survey. Bounded phase
+// modulation keeps adjacent stretches coherent even after hours of play.
+export function shoreWave(x: number, z: number, cycles: number, exposure = 0) {
+  const patch = Math.sin(x * 0.213 - z * 0.161 + 0.7 * Math.sin(0.31 * z + 0.155 * x));
+  const along = 0.037 * x + 0.053 * z + 0.12 * patch;
+  const group = 0.74 * cycles + 0.29 * x + 0.19 * z + patch;
+  const phase = cycles + along + 0.2 * Math.sin(group);
+  const p = phase - Math.floor(phase);
+  const energy = (0.82 + 0.23 * Math.sin(group - 1.1) + 0.11 * patch) * (1 + 0.19 * exposure);
+  const rise = p < 0.35 ? p / 0.35 : (1 - p) / 0.65;
+  return { phase: p, energy, run: energy * rise * rise * (3 - 2 * rise) };
+}

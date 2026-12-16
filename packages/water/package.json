@@ -1,0 +1,45 @@
+{
+  "name": "cozywater",
+  "version": "0.1.0",
+  "description": "WebGL2 water, shore waves and buoyancy for three.js",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/LeanEntropy/cozywater.git",
+    "directory": "packages/water"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./debug": {
+      "types": "./dist/debug/index.d.ts",
+      "import": "./dist/debug/index.js"
+    },
+    "./bake": {
+      "types": "./dist/bake/index.d.ts",
+      "import": "./dist/bake/index.js"
+    }
+  },
+  "peerDependencies": {
+    "three": ">=0.187 <0.200",
+    "lil-gui": "^0.21.0"
+  },
+  "peerDependenciesMeta": {
+    "lil-gui": {
+      "optional": true
+    }
+  },
+  "scripts": {
+    "build": "vite build && tsc && node ../../tools/licenses.mjs"
+  }
+}
