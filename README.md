@@ -40,9 +40,9 @@
   <sub>▶️ <a href="https://www.youtube.com/watch?v=m7FyA8J5cUw"><b>CozyRaft Dev Journal: Showing the water</b></a> on YouTube</sub>
 </p>
 
-## �?Features
+## ✨ Features
 
-**🏖�?Shore**
+**🏖️ Shore**
 - Waves **run up the beach** as a thin, see-through sheet of water, then drain back.
 - **Broken foam lace** rides the leading edge and leaves a fading line behind.
 - **Wet sand** darkens where the water reached and dries between sets.
@@ -146,17 +146,17 @@ Call `water.dispose()` when you tear the scene down.
 | [Adoption](docs/adoption.md) | How CozyRaft uses it, and how to verify a swap |
 | [WebGPU roadmap](docs/webgpu-roadmap.md) | The plan for the 0.2.0 backend |
 
-## �?Compatibility
+## ✅ Compatibility
 
 | | |
 |:--|:--|
-| WebGL2 | �?Supported |
+| WebGL2 | ✅ Supported |
 | WebGPU | 🚧 Planned for 0.2.0 |
-| three.js | �?r187 to r199 |
-| Desktop browsers | �?Tested in Chrome and Edge. Other WebGL2 browsers should work but are untested |
+| three.js | ✅ r187 to r199 |
+| Desktop browsers | ✅ Tested in Chrome and Edge. Other WebGL2 browsers should work but are untested |
 | Mobile | ⚠️ Untested. Use the `low` tier |
 
-## �?Performance
+## ⚡ Performance
 
 Measured on an **NVIDIA T1200 Laptop GPU** (driver 610.60, Chrome 158, 1920×1080), using GPU timer queries over warm runs of at least 10 seconds. Times are the water's own GPU cost per frame, median / p95.
 
@@ -177,7 +177,7 @@ The full breakdown (surface, reflections, wake, draw calls, triangles, frame tim
 - The shore run-up is drawn in your terrain's shader. You connect it through the [shore guide](docs/shore.md), so custom terrain materials need the documented hook.
 - The benchmark runner is tuned for the reference GPU above.
 
-## 🗺�?Roadmap
+## 🗺️ Roadmap
 
 - [x] WebGL2 renderer with pond, lake, river and sea presets
 - [x] Shore run-up, foam lace, wet sand and natural wave timing
@@ -188,7 +188,7 @@ The full breakdown (surface, reflections, wake, draw calls, triangles, frame tim
 - [ ] WebGPU backend with TSL (0.2.0)
 - [ ] Live demo page
 
-## 🛠�?Development
+## 🛠️ Development
 
 ```sh
 npm ci
