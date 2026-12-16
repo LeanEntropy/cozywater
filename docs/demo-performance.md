@@ -152,3 +152,96 @@ CozyWater 6901dd3. T1200 windowed Chrome at 1920 x 1080. The camera and 10 s war
 |high|16.70 / 16.90 / 16.90 / 17.00|59.96|7.29 / 8.64|153 / 474,341|19458.40 / 2156.20|862.70 / 10655.70|
 
 Measured on 2026-12-16 with Chrome 158.0.8127.108 on the same laptop. Cold columns overlap. The README reports the range across both enabled windows after subtracting the disabled surface timings at the corresponding percentile. High still shows substantial median variation. Its p95 difference was stable at 0.22 ms. The two Medium water medians exceeded 2 ms even as the full frame held 60 fps.
+
+## WebGPU and WebGL2 demo comparison for 0.2.0
+
+NVIDIA T1200 Laptop GPU, driver 610.60, Chrome 158.0.8127.108 on Windows, 2026-12-16. The 1920×1080 window had a 1904×929 viewport at device scale 1. Both APIs used the same demo cameras with submerged objects enabled. The render scales were 0.62, 0.94 and 1.25 for Low, Medium and High. CozyRaft still uses WebGL2.
+
+### Water passes
+
+GPU milliseconds per frame, median / p95. We summed pass times on each frame before taking percentiles. The water geometry counts include the reflected scene. The main terrain draw is excluded. Bands, foam and rings run inside the surface shader. The beach sheet and drying sand run inside the terrain shader. Neither API exposes a separate timer for those instructions.
+
+WebGPU uses timestamp writes at native render pass boundaries. The benchmark identifies the surface by its draw after three.js copies opaque colour and depth. Those copies fall outside the timed render passes. The WebGL2 surface query includes its blit. WebGPU includes render passes while the mirror or wake target is bound, including mirror mip generation. The APIs cover different work, so use frame cadence alongside the measured sums. Chrome returned WebGPU times in steps of 0.065536 ms. A zero median for a short pass means the timestamps often landed in the same step.
+
+All 18 runs averaged 59.96 fps with a 16.8 ms frame p95. The Medium WebGPU medians exceeded the 2 ms water target in all three demos. The surface took the largest share in each case. The WebGPU river also reached 894,234 triangles across the whole frame. The WebGPU demo updates shadows while the WebGL2 demo freezes the shadow map after setup.
+
+| Demo and tier | API | Surface | Mirror | Wake | Measured sum | Water draws / triangles | Samples |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Pond Low | WebGL2 | 1.40 / 3.96 | 0.21 / 1.30 | 0.05 / 2.38 | 2.51 / 5.68 | 3 / 1,726 | 601 |
+| Lake shore Low | WebGL2 | 1.48 / 3.29 | 0.69 / 1.67 | 0.08 / 0.23 | 2.29 / 4.70 | 5 / 214,702 | 601 |
+| River Low | WebGL2 | 1.32 / 2.73 | 1.23 / 2.22 | 0.10 / 0.33 | 2.66 / 4.45 | 5 / 314,602 | 601 |
+| Pond Low | WebGPU | 1.51 / 3.87 | 0.07 / 0.13 | 0.00 / 0.07 | 1.57 / 4.00 | 3 / 1,725 | 601 |
+| Lake shore Low | WebGPU | 1.31 / 1.38 | 0.52 / 0.52 | 0.00 / 0.07 | 1.84 / 1.97 | 5 / 214,701 | 601 |
+| River Low | WebGPU | 0.72 / 1.05 | 0.39 / 1.11 | 0.07 / 0.07 | 1.18 / 2.16 | 5 / 314,601 | 601 |
+| Pond Medium | WebGL2 | 3.09 / 4.72 | 0.26 / 1.26 | 0.10 / 2.09 | 3.74 / 6.14 | 3 / 1,726 | 601 |
+| Lake shore Medium | WebGL2 | 2.05 / 3.42 | 0.28 / 1.64 | 0.05 / 0.22 | 2.84 / 5.11 | 5 / 214,702 | 601 |
+| River Medium | WebGL2 | 1.44 / 2.62 | 0.38 / 1.59 | 0.10 / 0.45 | 1.94 / 4.51 | 5 / 314,602 | 601 |
+| Pond Medium | WebGPU | 2.69 / 3.47 | 0.07 / 0.13 | 0.07 / 0.07 | 2.75 / 3.60 | 3 / 1,725 | 601 |
+| Lake shore Medium | WebGPU | 2.29 / 2.56 | 0.20 / 0.26 | 0.07 / 0.07 | 2.49 / 3.15 | 5 / 214,701 | 601 |
+| River Medium | WebGPU | 1.70 / 1.77 | 0.39 / 0.46 | 0.07 / 0.13 | 2.16 / 2.29 | 5 / 314,601 | 601 |
+| Pond High | WebGL2 | 3.26 / 5.61 | 0.18 / 1.22 | 0.10 / 2.60 | 4.38 / 6.94 | 3 / 1,726 | 601 |
+| Lake shore High | WebGL2 | 3.59 / 4.05 | 0.33 / 1.41 | 0.08 / 0.11 | 4.02 / 5.71 | 5 / 214,702 | 601 |
+| River High | WebGL2 | 2.87 / 3.48 | 0.53 / 1.44 | 0.23 / 1.38 | 3.63 / 5.44 | 5 / 314,602 | 601 |
+| Pond High | WebGPU | 4.00 / 4.65 | 0.07 / 0.13 | 0.07 / 0.13 | 4.19 / 4.78 | 3 / 1,725 | 601 |
+| Lake shore High | WebGPU | 2.69 / 2.75 | 0.20 / 0.20 | 0.07 / 0.07 | 2.88 / 3.01 | 5 / 214,701 | 601 |
+| River High | WebGPU | 1.84 / 1.90 | 0.26 / 0.33 | 0.13 / 0.13 | 2.23 / 2.36 | 5 / 314,601 | 601 |
+
+### Warm frames
+
+The first window records requestAnimationFrame deltas in milliseconds for at least ten seconds. The next window times individual passes for at least ten seconds. GPU query readbacks run only in the second window on WebGPU. Counts are peak renderer statistics. Native WebGPU uses the three.js drawCalls counter. Renderer statistics omit backend-internal draws such as mip generation.
+
+| Demo and tier | API | Frame p50 / p95 / p99 / max | FPS | Draws / triangles | Samples |
+|---|---|---:|---:|---:|---:|
+| Pond Low | WebGL2 | 16.7 / 16.8 / 16.9 / 17 | 59.96 | 5 / 2,371 | 600 |
+| Lake shore Low | WebGL2 | 16.7 / 16.8 / 16.9 / 17.2 | 59.96 | 9 / 428,323 | 600 |
+| River Low | WebGL2 | 16.7 / 16.8 / 17 / 17.2 | 59.96 | 9 / 628,123 | 600 |
+| Pond Low | WebGPU | 16.7 / 16.8 / 17 / 17.4 | 59.96 | 5 / 2,370 | 600 |
+| Lake shore Low | WebGPU | 16.7 / 16.8 / 16.8 / 17 | 59.96 | 11 / 494,274 | 600 |
+| River Low | WebGPU | 16.7 / 16.8 / 16.9 / 17 | 59.96 | 11 / 894,234 | 600 |
+| Pond Medium | WebGL2 | 16.7 / 16.8 / 16.9 / 17.2 | 59.96 | 5 / 2,371 | 600 |
+| Lake shore Medium | WebGL2 | 16.7 / 16.8 / 16.9 / 17.1 | 59.96 | 9 / 428,323 | 600 |
+| River Medium | WebGL2 | 16.7 / 16.8 / 16.9 / 17.1 | 59.96 | 9 / 628,123 | 600 |
+| Pond Medium | WebGPU | 16.7 / 16.8 / 16.9 / 17 | 59.96 | 5 / 2,370 | 600 |
+| Lake shore Medium | WebGPU | 16.7 / 16.8 / 16.9 / 17.5 | 59.96 | 11 / 494,274 | 600 |
+| River Medium | WebGPU | 16.7 / 16.8 / 16.9 / 17.1 | 59.96 | 11 / 894,234 | 600 |
+| Pond High | WebGL2 | 16.7 / 16.8 / 16.9 / 17.2 | 59.96 | 5 / 2,371 | 600 |
+| Lake shore High | WebGL2 | 16.7 / 16.8 / 16.9 / 17.2 | 59.96 | 9 / 428,323 | 600 |
+| River High | WebGL2 | 16.7 / 16.8 / 16.9 / 17.1 | 59.96 | 9 / 628,123 | 600 |
+| Pond High | WebGPU | 16.7 / 16.8 / 16.9 / 17.1 | 59.96 | 5 / 2,370 | 600 |
+| Lake shore High | WebGPU | 16.7 / 16.8 / 16.9 / 17.1 | 59.96 | 11 / 494,274 | 600 |
+| River High | WebGPU | 16.7 / 16.8 / 16.9 / 17 | 59.96 | 11 / 894,234 | 600 |
+
+### First frame and pipeline startup
+
+One diagnostic observation per page, in milliseconds. Each API and tier starts in a fresh Chrome profile and visits pond, lake and river in order. Browser and driver caches may carry over. Ready is elapsed time since navigation. First frame starts immediately before the first update. WebGPU waits for the first submission to complete. The shader and pipeline columns measure synchronous time inside createShaderModule and createRenderPipeline across the whole scene. Deferred compilation can finish later and has no separate timer. WebGL2 forces compile and link status checks and waits for a pixel readback. Columns overlap.
+
+| Demo and tier | API | Ready | First frame | Shader calls | Pipeline or link calls | Shaders / pipelines |
+|---|---|---:|---:|---:|---:|---:|
+| Pond Low | WebGL2 | 3036.2 | 1009.9 | 354.0 | 488.4 | 8 / 4 |
+| Lake shore Low | WebGL2 | 1030.1 | 707.9 | 133.5 | 409.5 | 12 / 6 |
+| River Low | WebGL2 | 656.6 | 285.0 | 129.3 | 6.6 | 12 / 6 |
+| Pond Low | WebGPU | 3341.9 | 917.0 | 0.3 | 0.4 | 9 / 8 |
+| Lake shore Low | WebGPU | 869.8 | 234.0 | 0.9 | 0.5 | 13 / 11 |
+| River Low | WebGPU | 840.9 | 294.8 | 0.7 | 0.5 | 13 / 11 |
+| Pond Medium | WebGL2 | 2155.7 | 739.2 | 211.1 | 407.7 | 8 / 4 |
+| Lake shore Medium | WebGL2 | 1140.1 | 772.3 | 136.9 | 463.8 | 12 / 6 |
+| River Medium | WebGL2 | 770.2 | 351.9 | 158.1 | 8.0 | 12 / 6 |
+| Pond Medium | WebGPU | 3392.3 | 784.9 | 0.5 | 0.6 | 9 / 8 |
+| Lake shore Medium | WebGPU | 969.5 | 298.8 | 0.6 | 0.2 | 13 / 11 |
+| River Medium | WebGPU | 960.3 | 308.7 | 0.7 | 0.4 | 13 / 11 |
+| Pond High | WebGL2 | 2280.5 | 797.6 | 246.7 | 414.5 | 8 / 4 |
+| Lake shore High | WebGL2 | 1135.2 | 778.5 | 160.2 | 445.0 | 12 / 6 |
+| River High | WebGL2 | 809.8 | 368.8 | 185.3 | 9.0 | 12 / 6 |
+| Pond High | WebGPU | 2989.3 | 824.1 | 0.5 | 0.6 | 9 / 8 |
+| Lake shore High | WebGPU | 954.1 | 309.0 | 0.3 | 0.3 | 13 / 11 |
+| River High | WebGPU | 1013.3 | 308.7 | 0.5 | 0.3 | 13 / 11 |
+
+### Reproduce the paired runs
+
+Build the demos first. Run each command separately on the T1200 with Chrome in the foreground. Repeat with low and high. The probe requires native NVIDIA WebGPU. When timestamp queries are unavailable, the JSON reports null for passes and still provides startup and frame cadence.
+
+```sh
+npm run build
+npm run bench -- --tier=medium --out=results
+npm run bench -- --webgpu --tier=medium --out=results
+```

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test, vi } from "vitest";
-import { coldProbe, waterPasses } from "./waterbench.mjs";
+import { coldProbe, gpuPasses, gpuStartup, waterPasses } from "./waterbench.mjs";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -92,4 +92,112 @@ test("sum per frame before taking percentiles and reject disjoint runs", async (
   assert.equal(result.shore, null);
   invalid = true;
   await assert.rejects(run(), /disjoint/);
+});
+
+test("WebGPU startup waits for submission and restores creation hooks", async () => {
+  class Device {
+    createShaderModule() {
+      return 1;
+    }
+    createRenderPipeline() {
+      return 2;
+    }
+  }
+  vi.stubGlobal("GPUDevice", Device);
+  vi.stubGlobal("window", {});
+  const device = new Device();
+  const { createShaderModule, createRenderPipeline } = device;
+  gpuStartup();
+  assert.equal(device.createShaderModule(), 1);
+  assert.equal(device.createRenderPipeline(), 2);
+  let finish;
+  device.queue = {
+    onSubmittedWorkDone: () =>
+      new Promise((done) => {
+        finish = done;
+      }),
+  };
+  const startup = window.finishGPU(device, performance.now());
+  assert.equal(window.cold, undefined);
+  assert.equal(device.createShaderModule, createShaderModule);
+  assert.equal(device.createRenderPipeline, createRenderPipeline);
+  finish();
+  await startup;
+  assert.equal(window.cold.shaders, 1);
+  assert.equal(window.cold.pipelines, 1);
+  assert.equal(window.finishGPU, undefined);
+});
+
+test("WebGPU timestamps skip unsupported devices and separate water from opaque draws", async () => {
+  const probe = {},
+    mesh = {};
+  let name, currentPass;
+  const device = { features: new Set() };
+  const backend = {
+    device,
+    get: () => ({ currentPass }),
+    draw(_, info) {
+      info.render.drawCalls++;
+      info.render.triangles += 2;
+    },
+  };
+  const renderer = { backend, getRenderTarget: () => ({ texture: { name } }) };
+  vi.stubGlobal("window", { demo: { probe, renderer, water: { mesh } } });
+  assert.equal(await gpuPasses(), null);
+  device.features.add("timestamp-query");
+  vi.stubGlobal("document", { hasFocus: () => true, hidden: false });
+  vi.stubGlobal("GPUBufferUsage", {});
+  vi.stubGlobal("GPUMapMode", {});
+  class Encoder {
+    beginRenderPass({ timestampWrites: w }) {
+      assert.equal(w.endOfPassWriteIndex, w.beginningOfPassWriteIndex + 1);
+      return {};
+    }
+    resolveQuerySet() {}
+    copyBufferToBuffer() {}
+    finish() {}
+  }
+  vi.stubGlobal("GPUCommandEncoder", Encoder);
+  const destroy = vi.fn();
+  Object.assign(device, {
+    queue: { submit() {} },
+    createCommandEncoder: () => new Encoder(),
+    createQuerySet: () => ({ destroy }),
+    createBuffer: () => ({
+      destroy,
+      mapAsync: async () => {},
+      getMappedRange: () =>
+        new BigUint64Array([0n, 1000000n, 0n, 2000000n, 0n, 9000000n, 0n, 3000000n]).buffer,
+    }),
+  });
+  const { beginRenderPass } = Encoder.prototype;
+  const { draw } = backend;
+  for (const hidden of [false, true]) {
+    document.hidden = hidden;
+    const run = gpuPasses();
+    for (const now of [0, 10000]) {
+      probe.before(now);
+      const info = { render: { drawCalls: 0, triangles: 0 } };
+      for (const target of ["wake-field", "water-reflection", "opaque", "surface"]) {
+        name = target;
+        currentPass = new Encoder().beginRenderPass({});
+        backend.draw({ object: name === "surface" ? mesh : {} }, info);
+      }
+      probe.after();
+    }
+    if (hidden) await assert.rejects(run, /Invalid WebGPU/);
+    else {
+      const result = await run;
+      assert.equal(result.calls, 3);
+      assert.equal(result.triangles, 6);
+      assert.equal(result.wake.median, 1);
+      assert.equal(result.mirror.median, 2);
+      assert.equal(result.surface.median, 3);
+      assert.equal(result.total.p95, 6);
+    }
+    assert.equal(backend.draw, draw);
+    assert.equal(Encoder.prototype.beginRenderPass, beginRenderPass);
+    assert.deepEqual(probe, {});
+  }
+  assert.equal(destroy.mock.calls.length, 8);
 });

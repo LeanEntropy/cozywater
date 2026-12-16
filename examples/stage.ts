@@ -188,8 +188,11 @@ export async function stage(
     frame(last);
     if (params.has("probe")) {
       const bench = window as Window & {
+        finishGPU?: (device: GPUDevice, start: number) => void;
         finishCold?: (gl: WebGLRenderingContext, start: number) => void;
       };
+      if (webgpu && "device" in webgpu.backend)
+        bench.finishGPU?.(webgpu.backend.device as GPUDevice, last);
       if (gl && webgl) bench.finishCold?.(gl, last);
     }
   }

@@ -4,13 +4,13 @@ import { resolve } from "node:path";
 import { chromium } from "playwright";
 import { preview } from "vite";
 import { compareDemos, demos } from "./compare-demos.mjs";
-import { coldProbe, measure, waterPasses } from "./waterbench.mjs";
+import { coldProbe, gpuPasses, gpuStartup, measure, waterPasses } from "./waterbench.mjs";
 
 const webgpu = process.argv.includes("--webgpu");
 const measuring = process.argv.includes("--measure");
 const ci = process.argv.includes("--ci");
 assert(!(ci && measuring), "Benchmarks require windowed Chrome");
-assert(!(webgpu && measuring), "WebGPU timestamp measurements are not implemented yet");
+
 const out = process.argv.find((a) => a.startsWith("--out="))?.slice(6);
 const server = await preview({
   root: resolve("examples"),
@@ -83,7 +83,7 @@ try {
 }
 
 async function smoke(page, issues) {
-  if (measuring) await page.addInitScript(coldProbe);
+  if (measuring) await page.addInitScript(webgpu ? gpuStartup : coldProbe);
   for (const name of demos) {
     await page.goto(
       `${server.resolvedUrls.local[0] + name}/?probe&tier=${tier}${webgpu ? "&renderer=webgpu" : ""}${ci ? "" : "&hardware"}`,
@@ -104,13 +104,26 @@ async function smoke(page, issues) {
           path: resolve(out, `${name}-${tier}${webgpu ? "-webgpu" : ""}.png`),
         });
       if (measuring) {
+        if (webgpu) {
+          assert.match(
+            await page.evaluate(() => window.demo.renderer.backend.device.adapterInfo.vendor),
+            /nvidia/i,
+          );
+          await page.waitForFunction(() => window.cold);
+        }
         state.cold = await page.evaluate(() => window.cold);
-        assert(state.cold.programs && state.cold.firstFrame > 0);
+        assert((webgpu ? state.cold.pipelines : state.cold.programs) && state.cold.firstFrame > 0);
         await page.waitForTimeout(1500);
         state.tier = tier;
         state.browser = version;
         state.frameRun = await page.evaluate(measure);
-        state.passes = await page.evaluate(waterPasses);
+        state.passes = await page.evaluate(webgpu ? gpuPasses : waterPasses);
+        if (webgpu) {
+          console.log(name, state.cold, state.frameRun, state.passes);
+          assert.deepEqual(issues, []);
+          report[name] = state;
+          continue;
+        }
       }
     }
     if (webgpu) {
@@ -240,7 +253,7 @@ async function smoke(page, issues) {
     }
     report[name] = { ...state, stats };
   }
-  if (webgpu && !ci) {
+  if (webgpu && !ci && !measuring) {
     // Exercise the unavailable-adapter notice on a native WebGPU machine.
     // Keep the real hardware WebGL context for the fallback.
     await page.addInitScript(() => Object.defineProperty(navigator, "gpu", { value: undefined }));
@@ -258,8 +271,11 @@ async function smoke(page, issues) {
       console.log(name, "WebGL2 fallback notice verified");
     }
   }
-  if (!ci && out && !webgpu)
-    writeFileSync(resolve(out, `smoke-${tier}.json`), JSON.stringify(report, null, 2));
+  if (!ci && out && (!webgpu || measuring))
+    writeFileSync(
+      resolve(out, `smoke-${tier}${webgpu ? "-webgpu" : ""}.json`),
+      JSON.stringify(report, null, 2),
+    );
 }
 
 // Sample the display immediately after presentation. The diagnostic pass uses

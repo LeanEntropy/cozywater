@@ -86,4 +86,14 @@ A small WebGPU compute simulation around the player will add interactive ripples
 
 ## Verification
 
-After building, run `npm test`, `npm run parity`, `npm run smoke` and `npm run smoke -- --webgpu`. On a native WebGPU device, `npm run parity -- --webgpu` also checks opaque geometry against the bed at matched depths and compares the raw wake textures for contacts, a curved trail and source removal. Local visual checks target windowed Chrome on an NVIDIA T1200. CI checks for a native adapter and reports a skip with visible fallback when the runner lacks one. CI smoke is not a benchmark. WebGPU startup and timestamp measurements are pending. The [existing measurements](demo-performance.md) cover WebGL2.
+After building, run `npm test`, `npm run parity`, `npm run smoke` and `npm run smoke -- --webgpu`. On a native WebGPU device, `npm run parity -- --webgpu` also checks opaque geometry against the bed at matched depths and compares the raw wake textures for contacts, a curved trail and source removal. Local visual checks target windowed Chrome on an NVIDIA T1200. CI checks for a native adapter and reports a skip with visible fallback when the runner lacks one. CI smoke is not a benchmark. For the paired T1200 runs, see [startup, frame cadence and per-pass GPU time](demo-performance.md#webgpu-and-webgl2-demo-comparison-for-020).
+
+At Medium on the T1200, the mean absolute RGB differences in levels out of 255 were as follows. The comparison uses the full frame, including non-water pixels.
+
+| Demo | 11:00 | 17:30 |
+|---|---:|---:|
+| Pond | 0.106 | 0.120 |
+| Lake shore | 0.129 | 0.131 |
+| River | 0.095 | 0.081 |
+
+All 600 CPU probes matched. Repeating the six comparisons produced identical WebGPU images. The WebGL2 daylight lake and river captures differed from the earlier baseline by one level in 81 and 130 pixels respectively. The other four WebGL2 images matched exactly. In a second run the lake matched and the two river views differed from baseline by one level in 130 and 100 pixels. All six WebGPU images matched the first run again.

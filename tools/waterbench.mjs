@@ -155,8 +155,8 @@ export function coldProbe() {
 
 export function measure() {
   const { probe, renderer } = window.demo;
-  const gl = renderer.getContext();
-  const timer = gl.getExtension("EXT_disjoint_timer_query_webgl2");
+  const gl = renderer.isWebGPURenderer ? null : renderer.getContext();
+  const timer = gl?.getExtension("EXT_disjoint_timer_query_webgl2");
   const queue = [],
     gpu = [],
     frames = [];
@@ -207,7 +207,7 @@ export function measure() {
     };
     probe.after = () => {
       if (timer) gl.endQuery(timer.TIME_ELAPSED_EXT);
-      calls = Math.max(calls, renderer.info.render.calls);
+      calls = Math.max(calls, renderer.info.render.drawCalls ?? renderer.info.render.calls);
       triangles = Math.max(triangles, renderer.info.render.triangles);
       if (last - first >= 10000) {
         finished = true;
@@ -215,4 +215,160 @@ export function measure() {
       }
     };
   });
+}
+
+// Only the diagnostic page installs these hooks. Synchronous creation times
+// are API wall times. Waiting for the queue also includes deferred driver work.
+export function gpuStartup() {
+  const proto = GPUDevice.prototype;
+  const { createShaderModule, createRenderPipeline } = proto;
+  const cold = { compile: 0, link: 0, shaders: 0, pipelines: 0 };
+  function timed(fn, cost, count) {
+    return function (...args) {
+      const start = performance.now();
+      const result = fn.apply(this, args);
+      cold[cost] += performance.now() - start;
+      cold[count]++;
+      return result;
+    };
+  }
+  proto.createShaderModule = timed(createShaderModule, "compile", "shaders");
+  proto.createRenderPipeline = timed(createRenderPipeline, "link", "pipelines");
+  window.finishGPU = async (device, start) => {
+    Object.assign(proto, { createShaderModule, createRenderPipeline });
+    delete window.finishGPU;
+    await device.queue.onSubmittedWorkDone();
+    const ready = performance.now();
+    window.cold = { ...cold, ready, firstFrame: ready - start };
+  };
+}
+
+// r187 splits the opaque pass at the viewport copies. Identify the resumed
+// pass by the water draw, independent of shadow, mip and present pass order.
+export async function gpuPasses() {
+  const { renderer, water, probe } = window.demo;
+  const { backend } = renderer;
+  const { device, draw } = backend;
+  if (!device.features.has("timestamp-query")) return null;
+  const proto = GPUCommandEncoder.prototype;
+  const { beginRenderPass } = proto;
+  const count = 128;
+  const querySet = device.createQuerySet({ type: "timestamp", count });
+  const resolve = device.createBuffer({
+    size: count * 8,
+    usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC,
+  });
+  const tags = new WeakMap();
+  const rows = [],
+    pending = [];
+  let active,
+    first,
+    last,
+    invalid = false;
+  proto.beginRenderPass = function (descriptor) {
+    if (!active) return beginRenderPass.call(this, descriptor);
+    const i = active.passes.length * 2;
+    if (i >= count || descriptor.timestampWrites) {
+      invalid = true;
+      return beginRenderPass.call(this, descriptor);
+    }
+    const pass = beginRenderPass.call(this, {
+      ...descriptor,
+      timestampWrites: { querySet, beginningOfPassWriteIndex: i, endOfPassWriteIndex: i + 1 },
+    });
+    const name = renderer.getRenderTarget()?.texture.name;
+    const tag = {
+      kind: name === "water-reflection" ? "mirror" : name === "wake-field" ? "wake" : null,
+    };
+    tags.set(pass, tag);
+    active.passes.push(tag);
+    return pass;
+  };
+  backend.draw = function (object, info) {
+    const tag = tags.get(this.get(object.context).currentPass);
+    if (tag && object.object === water.mesh) tag.kind = "surface";
+    const { drawCalls, triangles } = info.render;
+    draw.call(this, object, info);
+    if (active && tag?.kind) {
+      active.calls += info.render.drawCalls - drawCalls;
+      active.triangles += info.render.triangles - triangles;
+    }
+  };
+  async function collect(row) {
+    const n = row.passes.length * 2;
+    if (!n) throw Error("Missing WebGPU passes");
+    const read = device.createBuffer({
+      size: n * 8,
+      usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+    });
+    try {
+      const encoder = device.createCommandEncoder();
+      encoder.resolveQuerySet(querySet, 0, n, resolve, 0);
+      encoder.copyBufferToBuffer(resolve, 0, read, 0, n * 8);
+      device.queue.submit([encoder.finish()]);
+      await read.mapAsync(GPUMapMode.READ);
+      const times = new BigUint64Array(read.getMappedRange());
+      for (const [index, { kind }] of row.passes.entries()) {
+        if (!kind) continue;
+        const ns = times[index * 2 + 1] - times[index * 2];
+        if (ns < 0n) throw Error("Reversed timestamp");
+        row[kind] = (row[kind] ?? 0) + Number(ns) / 1e6;
+      }
+      row.total = row.surface + row.mirror + row.wake;
+      if (!Number.isFinite(row.total)) throw Error("Incomplete WebGPU timestamps");
+    } finally {
+      read.destroy();
+    }
+  }
+  try {
+    await new Promise((done) => {
+      probe.before = (now) => {
+        if (!document.hasFocus() || document.hidden) invalid = true;
+        first ??= now;
+        last = now;
+        active = { passes: [], calls: 0, triangles: 0 };
+        rows.push(active);
+      };
+      probe.after = () => {
+        pending.push(
+          collect(active).catch((error) => {
+            invalid = error;
+          }),
+        );
+        active = null;
+        if (last - first >= 10000) {
+          delete probe.before;
+          delete probe.after;
+          done();
+        }
+      };
+    });
+    await Promise.all(pending);
+    if (invalid) throw Error(`Invalid WebGPU capture: ${invalid}`);
+    function summary(key) {
+      const values = rows.map((row) => row[key]).sort((a, b) => a - b);
+      return {
+        median: values[Math.ceil(values.length * 0.5) - 1],
+        p95: values[Math.ceil(values.length * 0.95) - 1],
+      };
+    }
+    return {
+      elapsed: last - first,
+      samples: rows.length,
+      calls: Math.max(...rows.map((row) => row.calls)),
+      triangles: Math.max(...rows.map((row) => row.triangles)),
+      mirror: summary("mirror"),
+      wake: summary("wake"),
+      surface: summary("surface"),
+      total: summary("total"),
+      shore: null,
+    };
+  } finally {
+    delete probe.before;
+    delete probe.after;
+    backend.draw = draw;
+    proto.beginRenderPass = beginRenderPass;
+    resolve.destroy();
+    querySet.destroy();
+  }
 }

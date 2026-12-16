@@ -160,9 +160,12 @@ Measured on an **NVIDIA T1200 Laptop GPU** (driver 610.60, Chrome 158, 1920×108
 
 | Scene | Low | Medium | High |
 |:--|--:|--:|--:|
-| Pond | 2.08 / 5.14 ms | 3.02 / 6.10 ms | 4.14 / 6.64 ms |
-| Lake shore | 2.05 / 4.26 ms | 2.94 / 4.71 ms | 3.37 / 5.54 ms |
-| River | 2.12 / 3.99 ms | 2.35 / 4.59 ms | 3.42 / 5.79 ms |
+| Pond (WebGL2) | 2.51 / 5.68 ms | 3.74 / 6.14 ms | 4.38 / 6.94 ms |
+| Lake shore (WebGL2) | 2.29 / 4.70 ms | 2.84 / 5.11 ms | 4.02 / 5.71 ms |
+| River (WebGL2) | 2.66 / 4.45 ms | 1.94 / 4.51 ms | 3.63 / 5.44 ms |
+| Pond (WebGPU) | 1.57 / 4.00 ms | 2.75 / 3.60 ms | 4.19 / 4.78 ms |
+| Lake shore (WebGPU) | 1.84 / 1.97 ms | 2.49 / 3.15 ms | 2.88 / 3.01 ms |
+| River (WebGPU) | 1.18 / 2.16 ms | 2.16 / 2.29 ms | 2.23 / 2.36 ms |
 | **CozyRaft (full game)** | **1.30 / 3.14 ms** | **1.67 / 2.99 ms** | **4.39 / 6.17 ms** |
 | Submerged objects, added surface cost in CozyRaft | +0.12 / +0.37 ms | +0.25 to +0.33 / +0.20 to +0.36 ms | +0.03 to +0.34 / +0.22 ms |
 
