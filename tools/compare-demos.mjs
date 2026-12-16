@@ -1,0 +1,106 @@
+import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+export const demos = ["pond-floating-box", "lake-shore-sdf", "river"];
+
+// Compare displayed sRGB samples, including tone mapping, at identical poses.
+export async function compareDemos(page, base, tier, out) {
+  mkdirSync(out, { recursive: true });
+  const rows = [];
+  for (const name of demos) {
+    for (const hour of [11, 17.5]) {
+      const images = [];
+      let reference;
+      for (const backend of ["webgl2", "webgpu"]) {
+        const url = new URL(`${name}/`, base);
+        url.search = new URLSearchParams({
+          clean: "",
+          hardware: "",
+          probe: "",
+          fixed: "",
+          tier,
+          hour,
+          renderer: backend,
+        });
+        await page.goto(url.href);
+        await page.waitForFunction(() => window.demo?.water.debugState().time >= 2);
+        await page.evaluate(
+          () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+        );
+        const { gpu, vendor, outer, state, samples } = await page.evaluate(() => {
+          const { gpu, renderer, water } = window.demo;
+          const samples = Array.from({ length: 100 }, (_, i) => {
+            const x = (i % 10) - 5,
+              z = Math.floor(i / 10) - 5;
+            return [
+              water.sample(x, z),
+              water.normalAt(x, z).toArray(),
+              water.velocityAt(x, z).toArray(),
+              water.shoreDistanceAt(x, z),
+            ];
+          });
+          return {
+            gpu,
+            vendor: renderer.backend?.device?.adapterInfo?.vendor,
+            outer: [outerWidth, outerHeight],
+            state: water.debugState(),
+            samples,
+          };
+        });
+        assert.match(gpu, /NVIDIA.*T1200/i);
+        assert.deepEqual(outer, [1920, 1080]);
+        if (backend === "webgpu") {
+          assert.match(vendor, /nvidia/i);
+          assert.deepEqual({ state, samples }, reference);
+        } else {
+          assert.equal(vendor, undefined);
+          reference = { state, samples };
+        }
+        images.push((await page.screenshot()).toString("base64"));
+      }
+      const { png, mae, pctOver8 } = await page.evaluate(pair, images);
+      const file = `${[name, tier, hour].join("-")}.png`;
+      writeFileSync(resolve(out, file), Buffer.from(png, "base64"));
+      const row = { name, hour, tier, file, mae, pctOver8 };
+      rows.push(row);
+      console.log(row);
+    }
+  }
+  writeFileSync(resolve(out, `comparison-${tier}.json`), JSON.stringify(rows, null, 2));
+}
+
+async function pair(images) {
+  const [left, right] = await Promise.all(
+    images.map(async (data) => {
+      const im = new Image();
+      im.src = `data:image/png;base64,${data}`;
+      await im.decode();
+      return im;
+    }),
+  );
+  const { width, height } = left;
+  if (width !== right.width || height !== right.height) throw Error("Mismatched viewport");
+  const canvas = document.createElement("canvas");
+  canvas.width = width * 2;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(left, 0, 0);
+  ctx.drawImage(right, width, 0);
+  const a = ctx.getImageData(0, 0, width, height).data;
+  const b = ctx.getImageData(width, 0, width, height).data;
+  let total = 0,
+    over = 0;
+  for (let i = 0; i < a.length; i += 4) {
+    const r = Math.abs(a[i] - b[i]),
+      g = Math.abs(a[i + 1] - b[i + 1]),
+      blue = Math.abs(a[i + 2] - b[i + 2]);
+    total += r + g + blue;
+    if (Math.max(r, g, blue) > 8) over++;
+  }
+  return {
+    png: canvas.toDataURL().split(",")[1],
+    mae: total / (width * height * 3),
+    pctOver8: (100 * over) / (width * height),
+  };
+}

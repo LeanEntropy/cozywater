@@ -1,7 +1,7 @@
+import assert from "node:assert/strict";
+import { resolve } from "node:path";
 import { chromium } from "playwright";
 import { build, preview } from "vite";
-import { resolve } from "node:path";
-import assert from "node:assert/strict";
 
 const ci = process.argv.includes("--ci");
 const config = {
@@ -48,6 +48,18 @@ try {
   await page.goto(url.href);
   const data = await page.evaluate(() => window.parity());
   console.log(data);
+  if (process.argv.includes("--webgpu")) {
+    const results = await page.evaluate(() => window.transmission());
+    console.log("WebGPU transmission", results);
+    assert.equal(results.length, 6);
+    for (const { metres, rate, bed, object, weight } of results) {
+      const t = Math.max(0, Math.min(1, (metres - 0.65) / 0.85));
+      const expected = 255 * Math.exp(-2 * metres * rate) * (1 - t * t * (3 - 2 * t));
+      assert(Math.abs(bed - expected) <= 1);
+      assert(Math.abs(bed - object) <= 1);
+      if (metres !== 1.5) assert.equal(weight, metres < 1.5 ? 255 : 0);
+    }
+  }
   assert.deepEqual(issues, []);
   assert.equal(data.count, 4096);
   for (const [i, tolerance] of [0.0001, 0.005, 0.0001, 0.001].entries()) {

@@ -6,6 +6,7 @@ import { QuerySurface } from "./core/querySurface.js";
 import { type HostOptions, Simulation } from "./core/simulation.js";
 import { SceneTracker } from "./core/sources.js";
 import { WakeState } from "./core/wakeState.js";
+import { PlanarMirror } from "./tsl/reflection.js";
 import { surface } from "./tsl/surface.js";
 import { createContacts } from "./webgl2/contacts.js";
 import { polarGrid } from "./webgl2/grid.js";
@@ -31,6 +32,7 @@ export class Water extends QuerySurface implements WaterBackend {
   private readonly contacts;
   readonly addObstacle;
   private readonly nodes;
+  private readonly mirror;
   private environment: Partial<WaterEnv> = {};
   private readonly shore = { value: null as T.DataTexture | null };
   private maps?: Awaited<ReturnType<Simulation["load"]>>;
@@ -54,7 +56,8 @@ export class Water extends QuerySurface implements WaterBackend {
     this.addWakeSource = sources.addWakeSource.bind(sources);
     this.contacts = createContacts(sim.bounds, { tShore: this.shore });
     this.addObstacle = this.contacts.addObstacle;
-    this.nodes = surface(sim, this.contacts);
+    this.mirror = new PlanarMirror(host);
+    this.nodes = surface(sim, this.contacts, this.mirror);
     this.mesh = new T.Mesh(polarGrid(24, 230, 0.23, 0.32, 1.15), this.nodes.material);
     this.mesh.visible = false;
     this.mesh.renderOrder = 1;
@@ -110,6 +113,7 @@ export class Water extends QuerySurface implements WaterBackend {
     const { x, z } = camera.position;
     this.mesh.position.set(x, 0, z);
     this.mesh.visible = true;
+    this.nodes.planar.value = this.mirror.render(this.mesh, sim.settings) ? 1 : 0;
     this.nodes.update({ ...sceneLighting(scene), ...this.environment }, this.shoreWhite);
     this.contacts.setFoam(this.look.shore.rings, this.look.shore.streaks);
     this.contacts.updateContacts(x, z, this.density, () => {});
@@ -139,6 +143,7 @@ export class Water extends QuerySurface implements WaterBackend {
     this.mesh.removeFromParent();
     this.mesh.geometry.dispose();
     this.nodes.dispose();
+    this.mirror.target.dispose();
     this.sources.dispose();
     this.contacts.dispose();
     this.maps?.dispose();

@@ -32,10 +32,20 @@ import { MAP_DEPTH_RANGE } from "../core/waterMap.js";
 import { bedTexture, DEFAULT_BED } from "../webgl2/bed.js";
 import { makeRippleTexture } from "../webgl2/textures.js";
 import type { WaterEnv } from "../webgl2/waterMaterial.js";
+import type { PlanarMirror } from "./reflection.js";
 import { shoreline } from "./shore.js";
 import { opaqueHit, visibilityAt } from "./transmission.js";
 
-export function surface(sim: Simulation, contacts: Parameters<typeof shoreline>[1]) {
+export function surface(
+  sim: Simulation,
+  contacts: Parameters<typeof shoreline>[1],
+  reflectionPass: PlanarMirror,
+) {
+  const planar = uniform(0),
+    projection = uniform(reflectionPass.textureMatrix),
+    reflectionMap = texture(reflectionPass.target.texture),
+    blur = uniform(0),
+    distort = uniform(0);
   const bands = shoreline(sim, contacts);
   const material = new MeshBasicNodeMaterial();
   material.side = DoubleSide;
@@ -203,8 +213,22 @@ export function surface(sim: Simulation, contacts: Parameters<typeof shoreline>[
     const F = mix(fresnel, 1, boost).mul(reflection).saturate();
     const R = reflect(V.negate(), n);
     const sd = vec3(R.x, R.y.abs(), R.z).dot(L).max(0);
-    const refl = mix(horizon, sky, pow(R.y.abs(), 0.55)).add(
+    const analytic = mix(horizon, sky, pow(R.y.abs(), 0.55)).add(
       sun.mul(pow(sd, 900).mul(6).add(pow(sd, 12).mul(0.08))),
+    );
+    // Project the undisplaced plane and stretch ripples along the view.
+    const projected = projection.mul(vec4(original.x, level, original.y, 1));
+    const fw = V.xz.negate().add(0.00001).normalize();
+    const tilt = n.xz.sub(ns.xz.mul(0.5));
+    const side = tilt.dot(vec2(fw.y.negate(), fw.x)).mul(V.y.mul(0.75).add(0.25));
+    const offset = vec2(side, tilt.dot(fw)).mul(distort.mul(0.42));
+    const uvMirror = projected.xy.div(projected.w.max(0.00001)).add(offset).clamp(0.002, 0.998);
+    const bias = blur.add(mask.mul(mirror).mul(1.6)).add(rough.mul(3));
+    const reflected = reflectionMap.sample(vec2(uvMirror.x, uvMirror.y.oneMinus())).bias(bias).rgb;
+    const refl = mix(
+      mix(analytic, reflected, planar),
+      mix(horizon, sky, 0.4),
+      shim.mul(0.3).mul(smoothstep(80, 320, eye.length()).mul(0.65).oneMinus()),
     );
     const vh = V.xz.add(0.00001).normalize();
     const back = vh.dot(L.xz.add(0.00001).normalize().negate()).max(0);
@@ -319,6 +343,8 @@ export function surface(sim: Simulation, contacts: Parameters<typeof shoreline>[
     shallow.value.set(k.shallow);
     deep.value.set(k.deep);
     absorb.value = k.absorb;
+    blur.value = d.blur;
+    distort.value = d.distort;
     reflection.value = k.reflection;
     glitter.value = d.glitter * k.glitter;
     shine.value = d.shininess;
@@ -350,6 +376,7 @@ export function surface(sim: Simulation, contacts: Parameters<typeof shoreline>[
     density.value = env.fogDensity;
   }
   return {
+    planar,
     map,
     shore,
     material,

@@ -94,3 +94,7 @@ function parity() {
   return { gpu, count: n * n * times.length, errors };
 }
 Object.assign(window, { parity });
+
+Object.assign(window, {
+  transmission: async () => (await import("./transmission.js")).transmission(),
+});

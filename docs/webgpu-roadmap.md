@@ -8,6 +8,8 @@ Run `npm run build` and `npm run dev` in the workspace. Open the pond, lake or r
 
 For camera comparisons use `?probe&fixed&clean&hour=11` on each demo, then append `&renderer=webgpu`. Repeat with `hour=17.5`. Both lighting setups start from the same camera and run forty steps of 0.05 seconds before pausing. The demo uses two fixed lighting presets.
 
+For a repeatable comparison on the T1200 run `npm run smoke -- --compare --out=examples/dist/comparison` after building. It writes six PNG pairs with WebGL2 on the left and WebGPU on the right. The JSON file reports mean absolute RGB error on a 0 to 255 scale and the percentage of pixels where any channel differs by more than eight levels. The script also checks that both backends return identical CPU samples and wake history counts. Copy the results elsewhere before rebuilding the demos.
+
 ## Use the preview
 
 ```ts
@@ -44,8 +46,16 @@ Call `water.dispose()` when removing the surface. The host owns the renderer. Us
 
 Both entries use the same presets, transitions, current, shore distance worker, queries, buoyancy and wake source history. The WebGPU surface uses TSL nodes. It reads the scene lights and fog each update. You can supply an environment through `setLighting` or restore automatic lighting with `setEnvironment("auto")`.
 
-The preview uses an analytic sky. Planar reflection, wake field rendering, terrain run-up, rain and full tier tuning remain open. Registering a wake source updates its simulation history only. The WebGL2 shader injection hooks do not work on node materials.
+## Planar reflections
+
+Call `water.update(dt)` after moving the camera and objects and before the main render. The mirror uses layer 0 by default. Its half-float target is 384 pixels wide on Low, 640 on Medium and 1280 on High. The image follows the camera aspect ratio. Surface normals stretch the reflection along the view direction. Roughness and wind patches increase the mip bias.
+
+Pass `reflection: { layers: [1], detailLayer: 2, scale: 0.5 }` to mirror layer 1 at half the drawing buffer width and include layer 2 when the quality setting enables detail. Enable the relevant layers on the lights too. The mirror clips geometry below the configured water level. The camera must be above the water. Use `reflection: false` for the analytic sky and no extra scene draw.
+
+## Preview limits
+
+Wake field rendering, terrain run-up, rain and full tier tuning remain open. Registering a wake source updates its simulation history only. The WebGL2 shader injection hooks do not work on node materials.
 
 ## Verification
 
-After building, run `npm test`, `npm run parity`, `npm run smoke` and `npm run smoke -- --webgpu`. Local visual checks target windowed Chrome on an NVIDIA T1200. CI checks for a native adapter and reports a skip with visible fallback when the runner lacks one. CI smoke is not a benchmark. WebGPU startup and timestamp measurements are pending. The [existing measurements](demo-performance.md) cover WebGL2.
+After building, run `npm test`, `npm run parity`, `npm run smoke` and `npm run smoke -- --webgpu`. On a native WebGPU device, `npm run parity -- --webgpu` also checks opaque geometry against the bed at matched depths. Local visual checks target windowed Chrome on an NVIDIA T1200. CI checks for a native adapter and reports a skip with visible fallback when the runner lacks one. CI smoke is not a benchmark. WebGPU startup and timestamp measurements are pending. The [existing measurements](demo-performance.md) cover WebGL2.

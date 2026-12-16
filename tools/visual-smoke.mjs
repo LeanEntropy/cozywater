@@ -3,6 +3,7 @@ import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { chromium } from "playwright";
 import { preview } from "vite";
+import { compareDemos, demos } from "./compare-demos.mjs";
 import { coldProbe, measure, waterPasses } from "./waterbench.mjs";
 
 const webgpu = process.argv.includes("--webgpu");
@@ -68,8 +69,22 @@ try {
     version = (await session.send("Browser.getVersion")).product;
     await session.detach();
   }
+  if (process.argv.includes("--compare")) {
+    assert(
+      !ci && !measuring && !webgpu && out,
+      "Use --compare --out=<directory> in windowed Chrome",
+    );
+    await compareDemos(page, server.resolvedUrls.local[0], tier, out);
+    assert.deepEqual(issues, []);
+  } else await smoke(page, issues);
+} finally {
+  await browser?.close();
+  await server.close();
+}
+
+async function smoke(page, issues) {
   if (measuring) await page.addInitScript(coldProbe);
-  for (const name of ["pond-floating-box", "lake-shore-sdf", "river"]) {
+  for (const name of demos) {
     await page.goto(
       `${server.resolvedUrls.local[0] + name}/?probe&tier=${tier}${webgpu ? "&renderer=webgpu" : ""}${ci ? "" : "&hardware"}`,
     );
@@ -121,6 +136,39 @@ try {
         if (!ci) assert.match(device.vendor, /nvidia/i);
         assert(device.draws > 0);
         console.log(name, "WebGPU", device);
+        for (const [label, width] of [
+          ["High", 1280],
+          ["Low", 384],
+          ["Medium", 640],
+        ]) {
+          await page.locator("select").selectOption({ label });
+          await page.waitForFunction(() => !document.querySelector("select").disabled);
+          const result = await page.evaluate(async () => {
+            const { renderer, scene, water } = window.demo;
+            // Inspect the actual half-float pass after the tier change.
+            let mirror;
+            const previous = scene.onAfterRender;
+            scene.onAfterRender = function (...args) {
+              previous.apply(this, args);
+              const target = renderer.getRenderTarget();
+              if (target?.texture.name === "water-reflection") mirror = target;
+            };
+            try {
+              await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+            } finally {
+              scene.onAfterRender = previous;
+            }
+            if (!mirror || !water.mesh.visible) throw Error("Missing mirror or surface");
+            const { width, height } = mirror;
+            const data = await renderer.readRenderTargetPixelsAsync(mirror, 0, 0, width, height);
+            const colors = new Set();
+            for (let i = 0; i < data.length; i += 4) colors.add(data[i]);
+            return { width, colors: colors.size };
+          });
+          assert.equal(result.width, width);
+          assert(result.colors > 4, `${name} empty mirror`);
+          console.log(name, label, result);
+        }
       }
       assert.deepEqual(issues, []);
       continue;
@@ -173,11 +221,26 @@ try {
     }
     report[name] = { ...state, stats };
   }
+  if (webgpu && !ci) {
+    // Exercise the unavailable-adapter notice on a native WebGPU machine.
+    // Keep the real hardware WebGL context for the fallback.
+    await page.addInitScript(() => Object.defineProperty(navigator, "gpu", { value: undefined }));
+    for (const name of demos) {
+      await page.goto(`${server.resolvedUrls.local[0] + name}/?probe&hardware&renderer=webgpu`);
+      await page.waitForFunction(() => window.demo?.water.debugState().time > 0.1);
+      const state = await page.evaluate(() => ({
+        gpu: window.demo.gpu,
+        gl: window.demo.renderer.isWebGLRenderer,
+      }));
+      assert.match(state.gpu, /NVIDIA.*T1200/i);
+      assert(state.gl);
+      assert(await page.getByText("WebGPU unavailable. Using WebGL2.").isVisible());
+      assert.deepEqual(issues, []);
+      console.log(name, "WebGL2 fallback notice verified");
+    }
+  }
   if (!ci && out && !webgpu)
     writeFileSync(resolve(out, `smoke-${tier}.json`), JSON.stringify(report, null, 2));
-} finally {
-  await browser?.close();
-  await server.close();
 }
 
 // Sample the display immediately after presentation. The diagnostic pass uses
