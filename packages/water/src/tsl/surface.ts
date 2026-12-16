@@ -35,12 +35,18 @@ import type { WaterEnv } from "../webgl2/waterMaterial.js";
 import type { PlanarMirror } from "./reflection.js";
 import { shoreline } from "./shore.js";
 import { opaqueHit, visibilityAt } from "./transmission.js";
+import type { WakeField } from "./wakeField.js";
 
 export function surface(
   sim: Simulation,
   contacts: Parameters<typeof shoreline>[1],
   reflectionPass: PlanarMirror,
+  field: WakeField,
 ) {
+  const wakeRect = uniform(field.rect),
+    wakeMap = texture(field.target.texture),
+    glow = uniform(new Color()),
+    wakeFoam = uniform(0);
   const planar = uniform(0),
     projection = uniform(reflectionPass.textureMatrix),
     reflectionMap = texture(reflectionPass.target.texture),
@@ -195,12 +201,18 @@ export function surface(
       .max(chop)
       .mul(mix(1, smoothstep(0.2, 3, depth), shelter));
     const strength = rough.add(breath);
+    const wakeUV = p.sub(wakeRect.xy).div(wakeRect.z).add(0.5);
+    const wk =
+      host.wake === false
+        ? vec3(0)
+        : wakeUV.sub(0.5).abs().lessThan(0.5).all().select(wakeMap.sample(wakeUV).rgb, vec3(0));
     const slope = mix(
       layer(0),
       layer(0.5),
       phase.mul(2).sub(1).abs().mul(speed.greaterThan(0.001).select(1, 0)),
     )
       .mul(strength.mul(0.32))
+      .add(wk.xy)
       .add(bank.gb.mul(2).sub(1).mul(crest.mul(0.12)));
     const ns = n0.normalize();
     const n = ns.sub(vec3(slope.x, 0, slope.y)).normalize();
@@ -317,15 +329,23 @@ export function surface(
       near,
       crest,
       scene.opaqueGap,
+      wk.z.mul(wakeFoam),
     );
     const foamLight = bodyLight.rgb
       .mul(0.95)
       .add(sun.rgb.mul(L.y.max(0)).mul(0.22).mul(mapped.a))
       .mul(vec3(0.95, 0.97, 1));
+    const sparks = ripple
+      .sample(p.div(1.3).add(clock.mul(0.05)))
+      .a.mul(0.55)
+      .add(ripple.sample(p.div(0.47).sub(clock.mul(0.03))).b.mul(0.45));
+    const wakeLight = glow.rgb
+      .mul(wk.z.min(1))
+      .mul(smoothstep(0.42, 0.8, sparks).mul(0.4).add(0.03));
     const foamColor = mix(foamLight, shoreLight.rgb, coverage.shore);
     return vec4(
       mix(
-        mix(base.add(highlight), foamColor, coverage.alpha),
+        mix(base.add(highlight).add(wakeLight), foamColor, coverage.alpha),
         fog,
         exp(eye.dot(eye).mul(density).mul(density).negate()).oneMinus(),
       ),
@@ -337,6 +357,8 @@ export function surface(
     shoreLight.value.copy(env.bodyLight).lerp(white, shoreWhite);
     const k = sim.look,
       d = deriveCalm(calmAt(k, sim.time));
+    glow.value.set(k.glowColor).multiplyScalar(k.wakeGlow);
+    wakeFoam.value = k.wakeFoam;
     clock.value = sim.time;
     swell.value = d.swell * k.swell;
     fade.value = k.swellDepth;

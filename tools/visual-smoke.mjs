@@ -136,36 +136,55 @@ async function smoke(page, issues) {
         if (!ci) assert.match(device.vendor, /nvidia/i);
         assert(device.draws > 0);
         console.log(name, "WebGPU", device);
-        for (const [label, width] of [
-          ["High", 1280],
-          ["Low", 384],
-          ["Medium", 640],
+        for (const [label, width, fieldSize] of [
+          ["High", 1280, 384],
+          ["Low", 384, 128],
+          ["Medium", 640, 256],
         ]) {
           await page.locator("select").selectOption({ label });
           await page.waitForFunction(() => !document.querySelector("select").disabled);
           const result = await page.evaluate(async () => {
-            const { renderer, scene, water } = window.demo;
+            const { renderer, water } = window.demo;
             // Inspect the actual half-float pass after the tier change.
-            let mirror;
-            const previous = scene.onAfterRender;
-            scene.onAfterRender = function (...args) {
-              previous.apply(this, args);
-              const target = renderer.getRenderTarget();
+            let mirror, field;
+            const previous = renderer.setRenderTarget;
+            renderer.setRenderTarget = function (target, ...args) {
               if (target?.texture.name === "water-reflection") mirror = target;
+              if (target?.texture.name === "wake-field") field = target;
+              return previous.call(this, target, ...args);
             };
             try {
               await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
             } finally {
-              scene.onAfterRender = previous;
+              renderer.setRenderTarget = previous;
             }
-            if (!mirror || !water.mesh.visible) throw Error("Missing mirror or surface");
+            if (!mirror || !field || !water.mesh.visible) throw Error("Missing water pass");
+            const pixels = await renderer.readRenderTargetPixelsAsync(
+              field,
+              0,
+              0,
+              field.width,
+              field.height,
+            );
+            const half = new Uint16Array(
+              pixels.buffer,
+              pixels.byteOffset,
+              field.width * field.height * 4,
+            );
+            let active = 0;
+            for (let i = 2; i < half.length; i += 4) {
+              if (half[i] >= 0x7c00) throw Error("Invalid wake intensity");
+              if (half[i] > 0x2400) active++;
+            }
             const { width, height } = mirror;
             const data = await renderer.readRenderTargetPixelsAsync(mirror, 0, 0, width, height);
             const colors = new Set();
             for (let i = 0; i < data.length; i += 4) colors.add(data[i]);
-            return { width, colors: colors.size };
+            return { width, colors: colors.size, fieldSize: field.width, active };
           });
           assert.equal(result.width, width);
+          assert.equal(result.fieldSize, fieldSize);
+          assert(result.active > 0, `${name} empty wake`);
           assert(result.colors > 4, `${name} empty mirror`);
           console.log(name, label, result);
         }

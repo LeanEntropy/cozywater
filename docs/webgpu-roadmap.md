@@ -52,10 +52,34 @@ Call `water.update(dt)` after moving the camera and objects and before the main 
 
 Pass `reflection: { layers: [1], detailLayer: 2, scale: 0.5 }` to mirror layer 1 at half the drawing buffer width and include layer 2 when the quality setting enables detail. Enable the relevant layers on the lights too. The mirror clips geometry below the configured water level. The camera must be above the water. Use `reflection: false` for the analytic sky and no extra scene draw.
 
+## Wakes
+
+Register a moving object once. Set its transform before each water update. The tracker measures velocity relative to the current, so even a stationary rock can leave a downstream streak.
+
+```ts
+const wake = water.addWakeSource({
+  object: log,
+  footprint: "box",
+  halfLength: 1.3,
+  radius: 0.31,
+  reserved: true,
+});
+// When the log leaves the scene
+wake.remove();
+```
+
+The first reserved source in the field keeps a path for curved bow waves and stern wash. Use a circular footprint for a rock. For a textured hull, supply a footprint texture and its positive width in metres as `span`. The host owns the texture. The field follows the textured hull or defaults to the camera. When teleporting, the tracker clears the old path.
+
+The default field covers a 64 m square. Set `wake: { window: 32, maxSources: 4 }` in the constructor for a smaller area or source budget. Low, Medium and High use 128, 256 and 384 texels per side respectively. The TSL pass writes signed slopes and foam intensity to a half-float render target. These visual disturbances leave CPU heights, flow and buoyancy unchanged. Set `wake: false` to skip the pass.
+
 ## Preview limits
 
-Wake field rendering, terrain run-up, rain and full tier tuning remain open. Registering a wake source updates its simulation history only. The WebGL2 shader injection hooks do not work on node materials.
+Terrain run-up, rain and full tier tuning remain open. The WebGL2 shader injection hooks do not work on node materials.
+
+## Interactive water near the player (planned for 0.3.0)
+
+A small WebGPU compute simulation around the player will add interactive ripples, splashes and bow waves. Its edges will blend into the analytic surface. The 0.2.0 preview uses the wake render target described above.
 
 ## Verification
 
-After building, run `npm test`, `npm run parity`, `npm run smoke` and `npm run smoke -- --webgpu`. On a native WebGPU device, `npm run parity -- --webgpu` also checks opaque geometry against the bed at matched depths. Local visual checks target windowed Chrome on an NVIDIA T1200. CI checks for a native adapter and reports a skip with visible fallback when the runner lacks one. CI smoke is not a benchmark. WebGPU startup and timestamp measurements are pending. The [existing measurements](demo-performance.md) cover WebGL2.
+After building, run `npm test`, `npm run parity`, `npm run smoke` and `npm run smoke -- --webgpu`. On a native WebGPU device, `npm run parity -- --webgpu` also checks opaque geometry against the bed at matched depths and compares the raw wake textures for contacts, a curved trail and source removal. Local visual checks target windowed Chrome on an NVIDIA T1200. CI checks for a native adapter and reports a skip with visible fallback when the runner lacks one. CI smoke is not a benchmark. WebGPU startup and timestamp measurements are pending. The [existing measurements](demo-performance.md) cover WebGL2.

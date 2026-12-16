@@ -77,6 +77,7 @@ export function shoreline(sim: Simulation, contacts: ReturnType<typeof createCon
     near: Scalar,
     crest: Scalar,
     opaqueGap: Scalar,
+    wake: Scalar,
   ) {
     if (sim.host.shore?.foam === false) return { alpha: float(0), shore: float(0) };
     const uv = p.sub(origin).div(64);
@@ -109,7 +110,7 @@ export function shoreline(sim: Simulation, contacts: ReturnType<typeof createCon
       foam.sample(fuv.mul(2.3).add(vec2(0.37, clock.mul(0.015)))).gr,
       full.mul(0.4),
     );
-    const strength = ring.add(band.mul(foamStrength).add(riffle).mul(0.8)).saturate();
+    const strength = ring.add(wake).add(band.mul(foamStrength).add(riffle).mul(0.8)).saturate();
     const zone = band.add(contact);
     const amt = pow(
       strength.mul(mix(1, fm.y.mul(0.75).add(0.42), smoothstep(0, 0.4, zone))).max(0.00001),

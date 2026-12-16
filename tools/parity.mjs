@@ -49,6 +49,12 @@ try {
   const data = await page.evaluate(() => window.parity());
   console.log(data);
   if (process.argv.includes("--webgpu")) {
+    const wakes = await page.evaluate(() => window.wakes());
+    console.log("WebGPU wake field", wakes);
+    for (const { name, peak, max, mean } of wakes) {
+      assert(name === "clear" ? peak === 0 && max === 0 : peak > 0.1);
+      assert(max <= 0.002 && mean < 0.00001, "Wake mismatch in " + name);
+    }
     const results = await page.evaluate(() => window.transmission());
     console.log("WebGPU transmission", results);
     assert.equal(results.length, 6);

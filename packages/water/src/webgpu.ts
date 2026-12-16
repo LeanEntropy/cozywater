@@ -5,9 +5,9 @@ import { type PresetInput, type QualitySettings, quality, type Tier } from "./co
 import { QuerySurface } from "./core/querySurface.js";
 import { type HostOptions, Simulation } from "./core/simulation.js";
 import { SceneTracker } from "./core/sources.js";
-import { WakeState } from "./core/wakeState.js";
 import { PlanarMirror } from "./tsl/reflection.js";
 import { surface } from "./tsl/surface.js";
+import { WakeField } from "./tsl/wakeField.js";
 import { createContacts } from "./webgl2/contacts.js";
 import { polarGrid } from "./webgl2/grid.js";
 import { sceneLighting } from "./webgl2/lighting.js";
@@ -28,7 +28,7 @@ export class Water extends QuerySurface implements WaterBackend {
   readonly mesh;
   readonly ready;
   private readonly sources;
-  readonly addWakeSource: SceneTracker<WakeState>["addWakeSource"];
+  readonly addWakeSource: SceneTracker<WakeField>["addWakeSource"];
   private readonly contacts;
   readonly addObstacle;
   private readonly nodes;
@@ -50,14 +50,14 @@ export class Water extends QuerySurface implements WaterBackend {
     this.setEnvironment(host.environment ?? "auto");
     const wake = host.wake || {};
     const sources = new SceneTracker(
-      (texture) => new WakeState(texture, wake.window, wake.maxSources),
+      (texture) => new WakeField(texture, sim.settings.wake, wake.window, wake.maxSources),
     );
     this.sources = sources;
     this.addWakeSource = sources.addWakeSource.bind(sources);
     this.contacts = createContacts(sim.bounds, { tShore: this.shore });
     this.addObstacle = this.contacts.addObstacle;
     this.mirror = new PlanarMirror(host);
-    this.nodes = surface(sim, this.contacts, this.mirror);
+    this.nodes = surface(sim, this.contacts, this.mirror, sources.field);
     this.mesh = new T.Mesh(polarGrid(24, 230, 0.23, 0.32, 1.15), this.nodes.material);
     this.mesh.visible = false;
     this.mesh.renderOrder = 1;
@@ -88,6 +88,7 @@ export class Water extends QuerySurface implements WaterBackend {
     if (this.disposed || version !== this.version) return;
     const q = this.simulation.settings;
     Object.assign(q, quality(tier, q));
+    this.sources.field.target.setSize(q.wake, q.wake);
     const source = this.host.shore?.source;
     if (source && ("sdf" in source || ("resolution" in source && source.resolution !== undefined)))
       return;
@@ -123,6 +124,7 @@ export class Water extends QuerySurface implements WaterBackend {
         const v = this.sample(a, b);
         return { x: v.flowX, z: v.flowZ };
       });
+      this.sources.field.render(this.host.renderer, focus.x, focus.z, sim.time);
     }
   }
   debugState() {

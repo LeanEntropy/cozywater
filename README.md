@@ -185,6 +185,7 @@ The full breakdown (surface, reflections, wake, draw calls, triangles, frame tim
 - [x] Objects visible below the surface in clear water
 - [ ] npm release
 - [ ] WebGPU backend with TSL (0.2.0)
+- [ ] Interactive water near the player: a small simulated patch (WebGPU compute) for ripples, splashes and bow waves, blended over the analytic surface (0.3.0)
 - [ ] Live demo page
 
 ## 🛠️ Development
