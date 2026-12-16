@@ -150,6 +150,11 @@ uniform vec3 uBedAdd;
 /** Injected right after the kit's alpha line: `water` is premultiplied by `a`. Needs depth, T, F,
  *  body, refl, n, V, L, sunVis, dist, t (all kit locals). */
 export const BED_GLSL = /* glsl */ `
+  // Foam always uses the original ray, never the refracted neighbour.
+  float surfaceZ = 1./gl_FragCoord.w;
+  float opaqueGap = 1e6;
+  if (shoreClip.x > 0. && dist < 60. && (uBedOn > 0.001 || useDepthFoam))
+    opaqueGap = opaqueZ(ivec2(gl_FragCoord.xy))-surfaceZ;
   if (uBedOn > 0.001) {
     // Reconstruct metres below the displaced surface along the camera ray.
     // Offset the lookup by the moving normal, rejecting above-water silhouettes.
@@ -158,18 +163,21 @@ export const BED_GLSL = /* glsl */ `
     vec3 sceneLit = vec3(0.);
     if (shoreClip.x > 0. && dist < 60.) {
       ivec2 pixel = ivec2(gl_FragCoord.xy);
-      float surfaceZ = 1./gl_FragCoord.w;
       float vertical = max(V.y,.01)*dist/surfaceZ;
-      float gap = (opaqueZ(pixel)-surfaceZ)*vertical;
-      if (gap >= -.003 && gap < 1.55) {
+      float gap = opaqueGap*vertical;
+      if (gap >= -.003 && gap < min(depth,1.5)) {
         vec2 tilt = (viewMatrix * vec4(n.x,0.,n.z,0.)).xy;
         ivec2 size = textureSize(tShoreDepth,0);
         vec2 shift = clamp(tilt*uBedC.x*float(size.y)*max(gap,0.)/surfaceZ,vec2(-5.),vec2(5.));
         ivec2 offset = clamp(ivec2(gl_FragCoord.xy+shift),ivec2(0),size-1);
-        float bent = (opaqueZ(offset)-surfaceZ)*vertical;
-        if (bent >= 0. && abs(bent-gap)<.25) {
-          gap = bent;
-          pixel = offset;
+        // A subpixel shift often lands in the original texel. Never borrow
+        // an above-water silhouette or a sample behind the mapped bed.
+        if (any(notEqual(pixel,offset))) {
+          float bent = (opaqueZ(offset)-surfaceZ)*vertical;
+          if (bent >= 0. && bent < depth && abs(bent-gap)<.25) {
+            gap = bent;
+            pixel = offset;
+          }
         }
         // Fade into the procedural texture at the mapped terrain and at distance.
         sceneWeight = smoothstep(0.,.08,depth-gap)*(1.-smoothstep(45.,60.,dist));

@@ -135,6 +135,8 @@ try {
       }
       assert(samples[0][0] > samples[1][0] && samples[1][0] > samples[2][0]);
       assert.equal(samples[2][0], 0);
+      assert(samples[1][0] > samples[4][0] && samples[4][0] > 0);
+      assert.equal(samples[5][0], 0);
       assert(samples[3][0] < samples[1][0]);
     }
     report[name] = { ...state, stats };
@@ -247,6 +249,8 @@ async function matchedDepths() {
     [0.9, 0.35],
     [1.5, 0.35],
     [0.9, 2],
+    [1.25, 0.35],
+    [2, 0.35],
   ]) {
     sample.value = pair;
     await new Promise((done) => {

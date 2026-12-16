@@ -467,7 +467,7 @@ void main() {
   float contact=0.;
   if(edgeDist<.5) contact=texture2D(tContact,contactUV).r*(1.-smoothstep(.38,.49,edgeDist));
   if(useDepthFoam && shoreClip.x>0. && dist<55.){
-    float gap=opaqueZ(ivec2(gl_FragCoord.xy))-1./gl_FragCoord.w;
+    float gap=opaqueGap;
     contact=max(contact,.68*step(-.002,gap)*(1.-smoothstep(.015,.28,gap))*(1.-smoothstep(35.,55.,dist)));
   }
   float shoreBand=max(lip*(.19+.31*nearBank),crest*.65)*(1.-smoothstep(24.,85.,dist));
