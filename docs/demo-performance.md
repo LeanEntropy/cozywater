@@ -128,3 +128,27 @@ The same Highmere camera and 10 s windows measured the other two presets on the 
 | High | 2.109 / 3.786 | 0.047 / 1.175 | 86 / 249,684 | 7.178 / 9.570 | 16.700 / 16.800 | 59.96 | 17 / 17.3 | 153 / 474,341 | 17838.7 / 1823.5 | 769.2 / 9317.7 |
 
 The High median changed from 1.721 to 2.049 ms between enabled windows. The disabled median fell between them, so the incremental median is inconclusive. Both enabled p95 readings were about 0.25 ms above the disabled p95.
+
+## Waterline depth reuse in Highmere
+
+CozyWater 6901dd3. T1200 windowed Chrome at 1920 x 1080. The camera and 10 s warm windows reproduce the HM-03 control from the preceding measurement. Each row reports GPU median / p95 in milliseconds. Enabled and restored bracket the disabled window. High keeps its depth-only foam copy in the control. Low and Medium bypass the whole resolve. The full frame measurement precedes the three water windows.
+
+|Tier|Window|Surface|Mirror|Wake|Water total|Water draws|Triangles|Samples|
+|---|---|---|---|---|---|---|---|---|
+|low|enabled|0.482 / 1.131|0.932 / 2.580|0.022 / 0.470|1.445 / 3.851|75|228332|601|
+|low|disabled|0.359 / 0.758|0.926 / 2.202|0.021 / 0.118|1.310 / 3.475|75|228332|601|
+|low|restored|0.479 / 1.130|0.915 / 1.750|0.022 / 0.362|1.420 / 3.625|75|228332|601|
+|medium|enabled|0.981 / 1.053|1.075 / 1.165|0.027 / 0.303|2.096 / 4.116|81|238136|601|
+|medium|disabled|0.731 / 0.854|1.126 / 1.337|0.029 / 0.310|1.904 / 3.890|81|238136|601|
+|medium|restored|1.059 / 1.210|1.166 / 2.220|0.030 / 0.223|2.268 / 4.298|81|238136|601|
+|high|enabled|1.704 / 2.038|2.147 / 2.522|0.045 / 1.052|3.915 / 5.544|86|249684|601|
+|high|disabled|1.676 / 1.815|2.356 / 2.551|0.049 / 1.237|4.108 / 5.731|86|249684|601|
+|high|restored|2.014 / 2.034|2.509 / 2.660|0.051 / 1.019|4.580 / 6.265|86|249684|601|
+
+|Tier|Frame p50 / p95 / p99 / max|FPS|Full GPU p50 / p95|Draws / triangles|Ready / first draw|Compile / link|
+|---|---|---|---|---|---|---|
+|low|16.70 / 16.80 / 16.90 / 17.30|59.96|3.54 / 7.64|131 / 420,533|20816.80 / 1759.30|907.60 / 10936.70|
+|medium|16.70 / 16.80 / 16.90 / 17.10|59.96|5.70 / 5.87|142 / 436,567|19765.00 / 1943.00|886.40 / 10200.30|
+|high|16.70 / 16.90 / 16.90 / 17.00|59.96|7.29 / 8.64|153 / 474,341|19458.40 / 2156.20|862.70 / 10655.70|
+
+Measured on 2026-12-16 with Chrome 158.0.8127.108 on the same laptop. Cold columns overlap. The README reports the range across both enabled windows after subtracting the disabled surface timings at the corresponding percentile. High still shows substantial median variation. Its p95 difference was stable at 0.22 ms. The two Medium water medians exceeded 2 ms even as the full frame held 60 fps.
