@@ -1,0 +1,138 @@
+[**CozyWater**](../../README.md)
+
+***
+
+[CozyWater](../../README.md) / [index](../README.md) / ShoreOptions
+
+# Interface: ShoreOptions
+
+## Extends
+
+- `Omit`\<[`BakeOptions`](../../bake/interfaces/BakeOptions.md), `"level"` \| `"density"`\>
+
+## Properties
+
+### flow?
+
+> `optional` **flow?**: (`x`, `z`) => \[`number`, `number`\]
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `x` | `number` |
+| `z` | `number` |
+
+#### Returns
+
+\[`number`, `number`\]
+
+#### Inherited from
+
+[`BakeOptions`](../../bake/interfaces/BakeOptions.md).[`flow`](../../bake/interfaces/BakeOptions.md#flow)
+
+***
+
+### flowScale?
+
+> `optional` **flowScale?**: `number`
+
+Max absolute velocity of one component, in m/s. Also set look.flowSpeed to this value.
+
+#### Inherited from
+
+[`BakeOptions`](../../bake/interfaces/BakeOptions.md).[`flowScale`](../../bake/interfaces/BakeOptions.md#flowscale)
+
+***
+
+### foam?
+
+> `optional` **foam?**: `false` \| \{ `erosion?`: `number`; `rings?`: `number`; `streaks?`: `number`; `waterline?`: `number`; \}
+
+***
+
+### incidence?
+
+> `optional` **incidence?**: `number`
+
+***
+
+### ramp?
+
+> `optional` **ramp?**: `object`
+
+#### deep?
+
+> `optional` **deep?**: `string`
+
+#### shallow?
+
+> `optional` **shallow?**: `string`
+
+#### sheet?
+
+> `optional` **sheet?**: `string`
+
+#### shelf?
+
+> `optional` **shelf?**: `number`
+
+***
+
+### setPeriod?
+
+> `optional` **setPeriod?**: `number`
+
+***
+
+### shade?
+
+> `optional` **shade?**: `Surface`
+
+#### Inherited from
+
+[`BakeOptions`](../../bake/interfaces/BakeOptions.md).[`shade`](../../bake/interfaces/BakeOptions.md#shade)
+
+***
+
+### source?
+
+> `optional` **source?**: [`ShoreSource`](../type-aliases/ShoreSource.md)
+
+#### Inherited from
+
+[`BakeOptions`](../../bake/interfaces/BakeOptions.md).[`source`](../../bake/interfaces/BakeOptions.md#source)
+
+***
+
+### swash?
+
+> `optional` **swash?**: `false` \| \{ `height?`: `number`; `lace?`: `boolean`; \}
+
+***
+
+### variation?
+
+> `optional` **variation?**: `number`
+
+***
+
+### waveBands?
+
+> `optional` **waveBands?**: `false` \| \{ `amplitude?`: `number`; `crowding?`: `number`; `period?`: `number`; `reach?`: `number`; \}
+
+***
+
+### worker?
+
+> `optional` **worker?**: () => `Worker`
+
+Optional worker entry for the distance transform. Only the mask crosses the boundary.
+
+#### Returns
+
+`Worker`
+
+#### Inherited from
+
+[`BakeOptions`](../../bake/interfaces/BakeOptions.md).[`worker`](../../bake/interfaces/BakeOptions.md#worker)

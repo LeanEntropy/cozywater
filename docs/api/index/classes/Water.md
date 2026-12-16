@@ -1,0 +1,585 @@
+[**CozyWater**](../../README.md)
+
+***
+
+[CozyWater](../../README.md) / [index](../README.md) / Water
+
+# Class: Water
+
+## Extends
+
+- [`WaterRenderer`](WaterRenderer.md)
+
+## Constructors
+
+### Constructor
+
+> **new Water**(`host`): `Water`
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `host` | [`WaterOptions`](../interfaces/WaterOptions.md) |
+
+#### Returns
+
+`Water`
+
+#### Overrides
+
+[`WaterRenderer`](WaterRenderer.md).[`constructor`](WaterRenderer.md#constructor)
+
+## Properties
+
+### addObstacle
+
+> `readonly` **addObstacle**: (`input`, `opts?`) => `object`
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `input` | `Mesh`\<`BufferGeometry`\<`NormalBufferAttributes`, `BufferGeometryEventMap`\>, `Material`\<`MaterialEventMap`\> \| `Material`\<`MaterialEventMap`\>[], `Object3DEventMap`\> \| \{ `radius`: `number`; `x`: `number`; `z`: `number`; \} |
+| `opts?` | \{ `foam?`: `number`; \} |
+| `opts.foam?` | `number` |
+
+#### Returns
+
+`object`
+
+##### remove()
+
+> **remove**(): `void`
+
+###### Returns
+
+`void`
+
+#### Inherited from
+
+[`WaterRenderer`](WaterRenderer.md).[`addObstacle`](WaterRenderer.md#addobstacle)
+
+***
+
+### addWakeSource
+
+> `readonly` **addWakeSource**: (`config`) => `object`
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `config` | `Source` |
+
+#### Returns
+
+`object`
+
+##### remove
+
+> **remove**: () => `void`
+
+###### Returns
+
+`void`
+
+#### Inherited from
+
+[`WaterRenderer`](WaterRenderer.md).[`addWakeSource`](WaterRenderer.md#addwakesource)
+
+***
+
+### look
+
+> `readonly` **look**: [`Preset`](../type-aliases/Preset.md)
+
+***
+
+### mesh
+
+> `readonly` **mesh**: `Mesh`\<`BufferGeometry`\<`NormalBufferAttributes`, `BufferGeometryEventMap`\>, `WaterMaterial`\>
+
+#### Inherited from
+
+[`WaterRenderer`](WaterRenderer.md).[`mesh`](WaterRenderer.md#mesh)
+
+***
+
+### queries
+
+> `readonly` **queries**: [`WaterQueries`](WaterQueries.md)
+
+#### Inherited from
+
+[`WaterRenderer`](WaterRenderer.md).[`queries`](WaterRenderer.md#queries)
+
+***
+
+### ready
+
+> `readonly` **ready**: `Promise`\<`void`\>
+
+#### Inherited from
+
+[`WaterRenderer`](WaterRenderer.md).[`ready`](WaterRenderer.md#ready)
+
+***
+
+### reflection
+
+> `readonly` **reflection**: [`PlanarReflection`](../../debug/classes/PlanarReflection.md)
+
+#### Inherited from
+
+[`WaterRenderer`](WaterRenderer.md).[`reflection`](WaterRenderer.md#reflection)
+
+## Methods
+
+### addBody()
+
+> **addBody**(`body`): `object`
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `body` | [`WaterBody`](../interfaces/WaterBody.md) |
+
+#### Returns
+
+`object`
+
+##### remove
+
+> **remove**: () => `void`
+
+###### Returns
+
+`void`
+
+#### Overrides
+
+[`WaterRenderer`](WaterRenderer.md).[`addBody`](WaterRenderer.md#addbody)
+
+***
+
+### applySwash()
+
+> **applySwash**(`material`): `void`
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `material` | `Material` |
+
+#### Returns
+
+`void`
+
+***
+
+### debugState()
+
+> **debugState**(): `object`
+
+#### Returns
+
+`object`
+
+##### bodies
+
+> **bodies**: `number`
+
+##### level
+
+> **level**: `number`
+
+##### quality
+
+> **quality**: `object`
+
+###### quality.contactFoam
+
+> **contactFoam**: `boolean`
+
+###### quality.density
+
+> **density**: `1` \| `2`
+
+###### quality.detail
+
+> **detail**: `boolean`
+
+###### quality.full
+
+> **full**: `boolean`
+
+###### quality.mirror
+
+> **mirror**: `number`
+
+###### quality.scale
+
+> **scale**: `number`
+
+###### quality.wake
+
+> **wake**: `number`
+
+##### ready
+
+> **ready**: `boolean`
+
+##### shoreWidth
+
+> **shoreWidth**: `number` \| `undefined`
+
+##### sources
+
+> **sources**: `object`[]
+
+##### time
+
+> **time**: `number`
+
+##### trail
+
+> **trail**: `number`
+
+***
+
+### depthAt()
+
+> **depthAt**(`x`, `z`): `number`
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `x` | `number` |
+| `z` | `number` |
+
+#### Returns
+
+`number`
+
+#### Inherited from
+
+[`WaterRenderer`](WaterRenderer.md).[`depthAt`](WaterRenderer.md#depthat)
+
+***
+
+### dispose()
+
+> **dispose**(): `void`
+
+#### Returns
+
+`void`
+
+#### Overrides
+
+[`WaterRenderer`](WaterRenderer.md).[`dispose`](WaterRenderer.md#dispose)
+
+***
+
+### extend()
+
+> **extend**(`hook`, `glsl`, `uniforms?`): `void`
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `hook` | `WaterHook` |
+| `glsl` | `string` |
+| `uniforms?` | `Record`\<`string`, `T.IUniform`\> |
+
+#### Returns
+
+`void`
+
+#### Overrides
+
+[`WaterRenderer`](WaterRenderer.md).[`extend`](WaterRenderer.md#extend)
+
+***
+
+### heightAt()
+
+> **heightAt**(`x`, `z`): `number`
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `x` | `number` |
+| `z` | `number` |
+
+#### Returns
+
+`number`
+
+#### Inherited from
+
+[`WaterRenderer`](WaterRenderer.md).[`heightAt`](WaterRenderer.md#heightat)
+
+***
+
+### normalAt()
+
+> **normalAt**(`x`, `z`, `out?`): `Vector3`
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `x` | `number` |
+| `z` | `number` |
+| `out?` | `Vector3` |
+
+#### Returns
+
+`Vector3`
+
+#### Inherited from
+
+[`WaterRenderer`](WaterRenderer.md).[`normalAt`](WaterRenderer.md#normalat)
+
+***
+
+### render()
+
+> **render**(`renderer`, `scene`, `camera`, `x`, `z`, `t`, `passes`, `finish`): `void`
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `renderer` | `WebGLRenderer` |
+| `scene` | `Scene` |
+| `camera` | `PerspectiveCamera` |
+| `x` | `number` |
+| `z` | `number` |
+| `t` | `number` |
+| `passes` | \{ `field`: `boolean`; `mirror`: `boolean`; \} |
+| `passes.field` | `boolean` |
+| `passes.mirror` | `boolean` |
+| `finish` | () => `void` |
+
+#### Returns
+
+`void`
+
+#### Inherited from
+
+[`WaterRenderer`](WaterRenderer.md).[`render`](WaterRenderer.md#render)
+
+***
+
+### sample()
+
+> **sample**(`x`, `z`): [`WaterSample`](../interfaces/WaterSample.md)
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `x` | `number` |
+| `z` | `number` |
+
+#### Returns
+
+[`WaterSample`](../interfaces/WaterSample.md)
+
+#### Inherited from
+
+[`WaterRenderer`](WaterRenderer.md).[`sample`](WaterRenderer.md#sample)
+
+***
+
+### setEnvironment()
+
+> **setEnvironment**(`env`): `void`
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `env` | `"auto"` \| `Partial`\<[`WaterEnv`](../interfaces/WaterEnv.md)\> |
+
+#### Returns
+
+`void`
+
+***
+
+### setLighting()
+
+> **setLighting**(`env`, `white?`): `void`
+
+#### Parameters
+
+| Parameter | Type | Default value |
+| ------ | ------ | ------ |
+| `env` | [`WaterEnv`](../interfaces/WaterEnv.md) | `undefined` |
+| `white?` | `number` | `0` |
+
+#### Returns
+
+`void`
+
+#### Overrides
+
+[`WaterRenderer`](WaterRenderer.md).[`setLighting`](WaterRenderer.md#setlighting)
+
+***
+
+### setPreset()
+
+> **setPreset**(`preset`, `__namedParameters?`): `void`
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `preset` | [`PresetInput`](../type-aliases/PresetInput.md) |
+| `__namedParameters?` | \{ `blend?`: `number`; \} |
+| `__namedParameters.blend?` | `number` |
+
+#### Returns
+
+`void`
+
+***
+
+### setQuality()
+
+> **setQuality**(`tier`): `Promise`\<`void`\>
+
+Render switches take effect immediately. Await for a changed SDF density.
+Existing water remains visible while the replacement field bakes.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `tier` | [`Tier`](../type-aliases/Tier.md) \| `Partial`\<[`QualitySettings`](../interfaces/QualitySettings.md)\> |
+
+#### Returns
+
+`Promise`\<`void`\>
+
+***
+
+### setSurface()
+
+> **setSurface**(`look`, `t`, `s`): `void`
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `look` | [`WaterLook`](../interfaces/WaterLook.md) |
+| `t` | `number` |
+| `s` | `SurfaceSettings` |
+
+#### Returns
+
+`void`
+
+#### Inherited from
+
+[`WaterRenderer`](WaterRenderer.md).[`setSurface`](WaterRenderer.md#setsurface)
+
+***
+
+### shoreDistanceAt()
+
+> **shoreDistanceAt**(`x`, `z`): `number`
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `x` | `number` |
+| `z` | `number` |
+
+#### Returns
+
+`number`
+
+#### Overrides
+
+[`WaterRenderer`](WaterRenderer.md).[`shoreDistanceAt`](WaterRenderer.md#shoredistanceat)
+
+***
+
+### terrainSwashChunk()
+
+> **terrainSwashChunk**(): `object`
+
+Prepend these definitions, then call cwSwashVertex(position) in the
+vertex shader and cwSwashFragment(litRGB) before fog in the fragment.
+
+#### Returns
+
+`object`
+
+##### fragment
+
+> **fragment**: `string`
+
+##### uniforms
+
+> **uniforms**: `object` = `shader.uniforms`
+
+###### Index Signature
+
+\[`uniform`: `string`\]: `IUniform`\<`any`\>
+
+##### vertex
+
+> **vertex**: `string`
+
+***
+
+### update()
+
+> **update**(`dt`): `void`
+
+Call once before the host renders. Offscreen passes never run inside a mirror draw.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `dt` | `number` |
+
+#### Returns
+
+`void`
+
+***
+
+### velocityAt()
+
+> **velocityAt**(`x`, `z`, `out?`): `Vector2`
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `x` | `number` |
+| `z` | `number` |
+| `out?` | `Vector2` |
+
+#### Returns
+
+`Vector2`
+
+#### Inherited from
+
+[`WaterRenderer`](WaterRenderer.md).[`velocityAt`](WaterRenderer.md#velocityat)

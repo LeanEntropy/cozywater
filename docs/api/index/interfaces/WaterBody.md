@@ -1,0 +1,112 @@
+[**CozyWater**](../../README.md)
+
+***
+
+[CozyWater](../../README.md) / [index](../README.md) / WaterBody
+
+# Interface: WaterBody
+
+## Properties
+
+### id
+
+> `readonly` **id**: `string`
+
+***
+
+### level
+
+> `readonly` **level**: `number`
+
+surface level (m)
+
+***
+
+### priority
+
+> `readonly` **priority**: `number`
+
+unique; the wet body with the highest priority owns a point (see the header)
+
+## Methods
+
+### depthAt()
+
+> **depthAt**(`x`, `z`): `number`
+
+depth below the level at (x, z); <= 0 means outside / dry
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `x` | `number` |
+| `z` | `number` |
+
+#### Returns
+
+`number`
+
+***
+
+### flowAt()
+
+> **flowAt**(`x`, `z`): \[`number`, `number`\]
+
+unit-scaled flow (the water map's GB), multiplied by the body's flow speed
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `x` | `number` |
+| `z` | `number` |
+
+#### Returns
+
+\[`number`, `number`\]
+
+***
+
+### flowSpeed()
+
+> **flowSpeed**(): `number`
+
+current flow speed m/s and swell amplitude (from the body's live look)
+
+#### Returns
+
+`number`
+
+***
+
+### swellAmp()
+
+> **swellAmp**(): `number`
+
+#### Returns
+
+`number`
+
+***
+
+### swellFade()?
+
+> `optional` **swellFade**(): readonly \[`number`, `number`\]
+
+#### Returns
+
+readonly \[`number`, `number`\]
+
+***
+
+### swellWaves()?
+
+> `optional` **swellWaves**(): readonly [`Wave`](Wave.md)[]
+
+the body's own wave set (absent: the kit's SWELL) and the depths (m) between which
+its swell fades in (absent: 1.5 .. 8). The shader reads the same numbers (uWaveA/B, uSwellFade).
+
+#### Returns
+
+readonly [`Wave`](Wave.md)[]

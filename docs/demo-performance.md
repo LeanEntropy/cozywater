@@ -8,7 +8,7 @@ All twelve runs averaged 59.96 fps. At Medium, the three demos exceeded the 2 ms
 
 ### Warm GPU time in ms, median / p95
 
-The sum combines the three timed passes on each frame before computing percentiles. It includes reflected geometry and the High depth copy. Bands, foam and rings share the surface draw. Swash and drying sand share the opaque terrain shader. WebGL timers cannot separate those instructions. The main terrain draw and shared uploads are outside the sum. The draw and triangle counts are peaks across the three water passes combined.
+Surface, planar mirror, wake and measured sum entries are median / p95 in milliseconds. The sum combines the three timed passes on each frame before computing percentiles. It includes reflected geometry and the High depth copy. Bands, foam and rings share the surface draw. Swash and drying sand share the opaque terrain shader. WebGL timers cannot separate those instructions. The main terrain draw and shared uploads are outside the sum. The draw and triangle counts are peaks across the three water passes combined.
 
 | Scene | Tier | Surface | Mirror | Wake | Shore alone | Measured sum | Water draws / triangles |
 |:---|:---|---:|---:|---:|---:|---:|---:|
@@ -75,6 +75,6 @@ npm run bench -- --tier=medium --out=results
 npm run bench -- --tier=high --out=results
 ```
 
-The runner verifies the adapter and window size. It saves per-tier PNGs, checks tier switching, contact depth, foam and shallow colours, then writes the JSON report. CI checks rendering without collecting timings. The CozyRaft rows use a private host with the same timer functions and require the game assets. The public runner covers the three standalone examples.
+Run one GPU workload at a time. The original measurements used an external GPU lock. The standalone runner verifies the adapter and window size and requires an NVIDIA T1200. It saves per-tier PNGs, checks tier switching, contact depth, foam and shallow colours, then writes the JSON report. CI checks rendering without collecting timings. The CozyRaft rows use a private host with the same timer functions and require the game assets. The public runner covers the three standalone examples.
 
 For interactive viewing, run `npm run dev` after building. Drag to orbit, scroll to zoom and use Reset view to return to the measurement camera.

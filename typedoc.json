@@ -1,0 +1,36 @@
+{
+  "plugin": [
+    "typedoc-plugin-markdown"
+  ],
+  "entryPoints": [
+    "packages/water/src/index.ts",
+    "packages/water/src/bake/index.ts",
+    "packages/water/src/debug/index.ts"
+  ],
+  "tsconfig": "packages/water/tsconfig.json",
+  "out": "docs/api",
+  "name": "CozyWater",
+  "readme": "none",
+  "excludePrivate": true,
+  "disableSources": true,
+  "hideGenerator": true,
+  "router": "member",
+  "entryFileName": "README",
+  "parametersFormat": "table",
+  "excludeProtected": true,
+  "intentionallyNotExported": [
+    "defaults",
+    "Surface",
+    "WakeField",
+    "Folder",
+    "WaterMaterial",
+    "CalmDerived",
+    "WaterMapSample",
+    "WaterHook",
+    "Source",
+    "Flow",
+    "Point",
+    "SurfaceSettings",
+    "Stamp"
+  ]
+}
