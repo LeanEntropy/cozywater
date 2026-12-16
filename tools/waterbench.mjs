@@ -48,7 +48,7 @@ export function waterPasses() {
   }
   mirror.render = wrap("mirror", previous.mirror);
   field.render = wrap("wake", previous.wake);
-  // Includes the depth blit on High and the inline shore fragment code.
+  // Includes the opaque colour and depth blit and the inline shore fragment code.
   mesh.onBeforeRender = function (...args) {
     if (active) begin("surface");
     previous.before.apply(this, args);

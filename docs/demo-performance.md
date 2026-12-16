@@ -78,3 +78,53 @@ npm run bench -- --tier=high --out=results
 Run one GPU workload at a time. The original measurements used an external GPU lock. The standalone runner verifies the adapter and window size and requires an NVIDIA T1200. It saves per-tier PNGs, checks tier switching, contact depth, foam and shallow colours, then writes the JSON report. CI checks rendering without collecting timings. The CozyRaft rows use a private host with the same timer functions and require the game assets. The public runner covers the three standalone examples.
 
 For interactive viewing, run `npm run dev` after building. Drag to orbit, scroll to zoom and use Reset view to return to the measurement camera.
+
+## Clear water and submerged objects
+
+Measured on 2026-12-16 at engine revision 7d42096 with the same NVIDIA T1200, driver 610.60, Chrome 158.0.8127.108, window and cameras as above. These are Medium results with the opaque colour and depth resolve enabled. The preceding tables describe the 0.1.0 release. The surface timer now includes the resolve on all tiers. The effect requires an opaque depth-writing scene drawn before the surface in a single-colour depth-stencil target with a perspective camera. The demos and game use linear RGBA16F. Drawing directly to the canvas leaves the procedural bed only.
+
+The first 10 s window measured frame intervals and whole-frame GPU time. The second measured individual water passes. Each GPU scope returned 601 samples. Times are median / p95 in ms. Inline shore work is still part of the surface. Separate swash timing remains unavailable.
+
+| Scene | Surface | Mirror | Wake | Water total | Water draws / triangles | Full GPU | Frame | FPS |
+|:--|--:|--:|--:|--:|--:|--:|--:|--:|
+| Pond | 3.11 / 5.08 | 0.25 / 1.32 | 0.10 / 2.46 | 3.97 / 6.76 | 3 / 1,726 | 3.90 / 7.45 | 16.70 / 16.90 | 59.96 |
+| Lake | 2.07 / 3.46 | 0.25 / 1.64 | 0.05 / 0.13 | 2.38 / 5.09 | 5 / 214,702 | 2.98 / 6.25 | 16.70 / 16.80 | 59.96 |
+| River | 1.46 / 2.63 | 0.39 / 2.14 | 0.10 / 0.57 | 2.01 / 4.74 | 5 / 314,602 | 2.90 / 7.07 | 16.70 / 16.80 | 59.96 |
+| CozyRaft | 1.18 / 1.20 | 1.29 / 2.83 | 0.03 / 0.25 | 2.51 / 4.70 | 81 / 238,136 | 7.79 / 8.03 | 16.70 / 16.80 | 59.96 |
+
+Cold timings overlap. Times are in ms.
+
+| Scene | Ready | First draw | Compile | Link | Shaders / programs | Whole draws / triangles | Frame p99 / max |
+|:--|--:|--:|--:|--:|--:|--:|--:|
+| Pond | 3031.8 | 894.6 | 269.7 | 464.5 | 8 / 4 | 5 / 2,371 | 17 / 17.4 |
+| Lake | 1446.4 | 970.4 | 157.0 | 529.1 | 12 / 6 | 9 / 428,323 | 16.9 / 17.1 |
+| River | 778.5 | 359.3 | 172.4 | 7.9 | 12 / 6 | 9 / 628,123 | 17 / 17.5 |
+| CozyRaft | 18289.0 | 1624.7 | 743.8 | 9757.1 | 156 / 78 | 142 / 436,567 | 16.9 / 17.2 |
+
+### Incremental cost in CozyRaft
+
+In the same session at the stationary Highmere view, two more 10 s GPU windows disabled and restored the resolve. The disabled control bypassed the mesh's before-render callback and set the clip uniform to zero. This measures the copy and active fragment work together. It keeps the compiled shader and depth fade in both cases. Each window used the same 81 water draws and 238,136 triangles.
+
+| Medium | Surface median / p95 (ms) | Water total median / p95 (ms) |
+|:--|--:|--:|
+| Enabled | 1.183 / 1.204 | 2.508 / 4.701 |
+| Disabled | 0.836 / 0.841 | 2.157 / 4.209 |
+| Restored | 1.184 / 1.204 | 2.510 / 4.363 |
+
+The first enabled surface cost 0.347 ms more at the median and 0.363 ms more at p95. The measured total exceeded the 2 ms target even in the disabled control. Comparing different sessions would also include unrelated changes in mirror timing.
+
+### Low and High controls in CozyRaft
+
+The same Highmere camera and 10 s windows measured the other two presets on the T1200. Low uses the Medium control method. High already used depth for foam. Its disabled control keeps the depth blit and foam, drops the colour blit and compiles out the refraction branch. Delta columns subtract the disabled percentiles from the first enabled percentiles. Percentile differences describe these runs only. They are not per-frame percentiles of the difference.
+
+| Tier | Surface enabled | Disabled | Restored | Added median / p95 | Total enabled | Disabled | Restored |
+|:--|--:|--:|--:|--:|--:|--:|--:|
+| Low | 0.475 / 1.134 | 0.353 / 0.751 | 0.477 / 1.134 | +0.122 / +0.383 | 1.421 / 3.400 | 1.323 / 3.489 | 1.428 / 3.666 |
+| High | 1.721 / 2.073 | 1.805 / 1.823 | 2.049 / 2.065 | -0.084 / +0.250 | 4.482 / 6.366 | 4.343 / 6.586 | 4.600 / 7.102 |
+
+| Tier | Mirror | Wake | Water draws / triangles | Full GPU | Frame | FPS | Frame p99 / max | Whole draws / triangles | Ready / first draw | Compile / link |
+|:--|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| Low | 0.915 / 1.749 | 0.022 / 0.381 | 75 / 228,332 | 3.534 / 7.971 | 16.700 / 16.800 | 59.96 | 17 / 17.4 | 131 / 420,533 | 20062.1 / 1293.4 | 868.7 / 10231.9 |
+| High | 2.109 / 3.786 | 0.047 / 1.175 | 86 / 249,684 | 7.178 / 9.570 | 16.700 / 16.800 | 59.96 | 17 / 17.3 | 153 / 474,341 | 17838.7 / 1823.5 | 769.2 / 9317.7 |
+
+The High median changed from 1.721 to 2.049 ms between enabled windows. The disabled median fell between them, so the incremental median is inconclusive. Both enabled p95 readings were about 0.25 ms above the disabled p95.

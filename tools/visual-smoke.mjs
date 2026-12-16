@@ -219,12 +219,27 @@ async function matchedDepths() {
   mat.uniforms.testDepthRate = sample;
   mat.fragmentShader = mat.fragmentShader
     .replace("uniform float uBedOn;", "uniform float uBedOn; uniform vec2 testDepthRate;")
+    .replace("float hit = depth;", "float hit = testDepthRate.x;")
     .replace(
-      "float bedT = submergedVisibility(hit,cosT,uAbsorb*uBedA.z);",
-      `float bedT = submergedVisibility(testDepthRate.x,.85,testDepthRate.y);
-       gl_FragColor=vec4(bedT,sceneWeight,.314,1.);
-       return;`,
-    );
+      "hit = mix(depth,max(0.,gap),sceneWeight);",
+      "gap=testDepthRate.x; hit=mix(hit,max(0.,gap),sceneWeight);",
+    )
+    .replace("hit,cosT,uAbsorb*uBedA.z", "hit,.85,testDepthRate.y")
+    .replace(
+      "vec3 bedUnder =",
+      `
+       body=vec3(0.);
+       bedLit=vec3(1.,0.,0.);
+       sceneLit=vec3(0.,1.,0.);
+       vec3 bedUnder =`,
+    )
+    .replace(
+      "// Clear littoral",
+      `
+       gl_FragColor=vec4(mix(bedUnder.r,bedUnder.g,sceneWeight),sceneWeight,.314,1.);
+       return; // Clear littoral`,
+    )
+    .replace("gl_FragColor=vec4(col,1.);", "discard;");
   mat.needsUpdate = true;
   const rows = [];
   for (const pair of [
@@ -241,13 +256,16 @@ async function matchedDepths() {
         done();
       };
     });
-    const row = [-1, -1];
+    const counts = [0, 0];
+    const row = [0, 0];
     for (let i = 0; i < pixels.length; i += 4) {
       if (Math.abs(pixels[i + 2] - 152) > 1) continue;
-      if (pixels[i + 1] === 0) row[0] = pixels[i];
-      if (pixels[i + 1] === 255) row[1] = pixels[i];
+      const source = pixels[i + 1] / 255;
+      if (source !== 0 && source !== 1) continue;
+      counts[source]++;
+      row[source] += pixels[i];
     }
-    rows.push(row);
+    rows.push(row.map((sum, i) => (counts[i] > 100 ? Math.round(sum / counts[i]) : -1)));
   }
   return rows;
 }

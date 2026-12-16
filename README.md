@@ -164,6 +164,7 @@ Measured on an **NVIDIA T1200 Laptop GPU** (driver 610.60, Chrome 158, 1920×108
 | Lake shore | 2.05 / 4.26 ms | 2.94 / 4.71 ms | 3.37 / 5.54 ms |
 | River | 2.12 / 3.99 ms | 2.35 / 4.59 ms | 3.42 / 5.79 ms |
 | **CozyRaft (full game)** | **1.30 / 3.14 ms** | **1.67 / 2.99 ms** | **4.39 / 6.17 ms** |
+| Submerged objects, added surface cost in CozyRaft | +0.12 / +0.38 ms | +0.35 / +0.36 ms | Inconclusive / +0.25 ms |
 
 Every scene held **60 fps** on every tier. The demos cost more than the game because the water fills the whole screen at a close camera.
 
@@ -181,7 +182,7 @@ The full breakdown (surface, reflections, wake, draw calls, triangles, frame tim
 - [x] Shore run-up, foam lace, wet sand and natural wave timing
 - [x] Wakes, buoyancy and flow queries
 - [x] Host lighting and time-of-day sync
-- [ ] Objects visible below the surface in clear water
+- [x] Objects visible below the surface in clear water
 - [ ] npm release
 - [ ] WebGPU backend with TSL (0.2.0)
 - [ ] Live demo page
