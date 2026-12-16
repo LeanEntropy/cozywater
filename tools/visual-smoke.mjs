@@ -115,10 +115,10 @@ try {
         () =>
           new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
       );
-      const depth = await page.evaluate(
-        () => window.demo.water.mesh.material.uniforms.shoreClip.value.x,
+      const contact = await page.evaluate(
+        () => window.demo.water.mesh.material.uniforms.useDepthFoam.value,
       );
-      assert.equal(depth > 0, tier === "High", `${name} ${tier} contact foam`);
+      assert.equal(contact, tier === "High", `${name} ${tier} contact foam`);
     }
     await page.getByText("Pause", { exact: true }).click();
     const stats = await page.evaluate(pixels);
@@ -127,6 +127,16 @@ try {
     assert(stats.error === 0 && stats.deviation > 5 && stats.water > 1000 && stats.foam > 0);
     if (name !== "pond-floating-box")
       assert(stats.sheet > 0 && stats.shallow > 0 && stats.deep > 0, JSON.stringify(stats));
+    if (name === "lake-shore-sdf") {
+      const samples = await page.evaluate(matchedDepths);
+      console.log("Matched bed and opaque geometry", samples);
+      for (const [bed, object] of samples) {
+        assert(bed >= 0 && object >= 0 && Math.abs(bed - object) <= 1);
+      }
+      assert(samples[0][0] > samples[1][0] && samples[1][0] > samples[2][0]);
+      assert.equal(samples[2][0], 0);
+      assert(samples[3][0] < samples[1][0]);
+    }
     report[name] = { ...state, stats };
   }
   if (!ci && out)
@@ -194,4 +204,50 @@ async function pixels() {
     foamPercent: (100 * foam) / count,
     error: gl.getError(),
   };
+}
+
+// Keep the actual depth resolve and source selection. Set both depths and
+// incidence equal to isolate transmission, reading back before tone mapping.
+async function matchedDepths() {
+  const { water, renderer, probe } = window.demo;
+  const mat = water.mesh.material;
+  const gl = renderer.getContext();
+  const w = gl.drawingBufferWidth,
+    h = gl.drawingBufferHeight;
+  const pixels = new Uint8Array(w * h * 4);
+  const sample = { value: [0, 0] };
+  mat.uniforms.testDepthRate = sample;
+  mat.fragmentShader = mat.fragmentShader
+    .replace("uniform float uBedOn;", "uniform float uBedOn; uniform vec2 testDepthRate;")
+    .replace(
+      "float bedT = submergedVisibility(hit,cosT,uAbsorb*uBedA.z);",
+      `float bedT = submergedVisibility(testDepthRate.x,.85,testDepthRate.y);
+       gl_FragColor=vec4(bedT,sceneWeight,.314,1.);
+       return;`,
+    );
+  mat.needsUpdate = true;
+  const rows = [];
+  for (const pair of [
+    [0.1, 0.35],
+    [0.9, 0.35],
+    [1.5, 0.35],
+    [0.9, 2],
+  ]) {
+    sample.value = pair;
+    await new Promise((done) => {
+      probe.after = () => {
+        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        delete probe.after;
+        done();
+      };
+    });
+    const row = [-1, -1];
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (Math.abs(pixels[i + 2] - 152) > 1) continue;
+      if (pixels[i + 1] === 0) row[0] = pixels[i];
+      if (pixels[i + 1] === 255) row[1] = pixels[i];
+    }
+    rows.push(row);
+  }
+  return rows;
 }

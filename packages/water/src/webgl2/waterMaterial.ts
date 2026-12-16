@@ -22,11 +22,8 @@ import { shoreline } from "./swash.js";
 //   wake field (wakeField.ts)         any number of bodies (raft, later a swimmer) push
 //                                     ripples, Kelvin arms and a glow trail; one fetch here.
 //
-// The water is drawn alpha-blended over a real bed (straight alpha, tone-mapped colour):
-// final = a * water + (1 - a) * bed, a = F + (1 - F)(1 - T). The bed stays in the depth
-// buffer, so no scene copy or depth-texture pass is needed (the cheapest transparent-shallows
-// path on an iGPU). Swimming later: gl_FrontFacing false = the camera is under the surface;
-// a stub underwater branch is in place (set side = DoubleSide when the camera clamp lifts).
+// Composite the opaque scene in linear colour before adding glitter and foam.
+// With no depth-stencil target, only the procedural bed is available.
 
 import * as THREE from "three";
 import {
@@ -131,6 +128,17 @@ uniform float uShelter;        // look: glassy near the bank
 uniform float uScatter;        // look: sun scatter through the wave faces
 uniform highp sampler2D tShoreDepth;
 uniform vec2 shoreClip;
+uniform bool useDepthFoam;
+uniform sampler2D tSubmerged;
+
+float opaqueZ(ivec2 pixel) {
+  float z=texelFetch(tShoreDepth,pixel,0).r;
+#ifdef USE_REVERSED_DEPTH_BUFFER
+  return shoreClip.x*shoreClip.y/mix(shoreClip.x,shoreClip.y,z);
+#else
+  return shoreClip.x*shoreClip.y/mix(shoreClip.y,shoreClip.x,z);
+#endif
+}
 uniform float uShoreFoam;      // look
 uniform float uWakeFoam;       // look
 uniform float uGlitter;        // derived * look
@@ -458,15 +466,8 @@ void main() {
   float edgeDist=max(abs(contactUV.x-.5),abs(contactUV.y-.5));
   float contact=0.;
   if(edgeDist<.5) contact=texture2D(tContact,contactUV).r*(1.-smoothstep(.38,.49,edgeDist));
-  if(shoreClip.x>0. && dist<55.){
-    float z=texelFetch(tShoreDepth,ivec2(gl_FragCoord.xy),0).r;
-#ifdef USE_REVERSED_DEPTH_BUFFER
-    float denom=mix(shoreClip.x,shoreClip.y,z);
-#else
-    float denom=mix(shoreClip.y,shoreClip.x,z);
-#endif
-    float opaque=shoreClip.x*shoreClip.y/denom;
-    float gap=opaque-1./gl_FragCoord.w;
+  if(useDepthFoam && shoreClip.x>0. && dist<55.){
+    float gap=opaqueZ(ivec2(gl_FragCoord.xy))-1./gl_FragCoord.w;
     contact=max(contact,.68*step(-.002,gap)*(1.-smoothstep(.015,.28,gap))*(1.-smoothstep(35.,55.,dist)));
   }
   float shoreBand=max(lip*(.19+.31*nearBank),crest*.65)*(1.-smoothstep(24.,85.,dist));

@@ -137,6 +137,11 @@ uniform sampler2D tBed;
 uniform float uBedOn;
 uniform vec4 uBedA;      // 1/tileM, gain, absorbMul, gravel
 uniform vec4 uBedB;      // floorMargin, floorChannel, channelM, caustics
+// Both sources use exactly the same two-way optical path and depth cutoff.
+float submergedVisibility(float metres, float cosT, float extinctionRate) {
+  float path = metres * (1. + 1./max(cosT,.05));
+  return exp(-extinctionRate*path)*(1.-smoothstep(.65,1.5,metres));
+}
 uniform vec3 uBedC;      // refract, edgeLo, edgeHi
 uniform vec3 uBedTint;
 uniform vec3 uBedAdd;
@@ -146,18 +151,35 @@ uniform vec3 uBedAdd;
  *  body, refl, n, V, L, sunVis, dist, t (all kit locals). */
 export const BED_GLSL = /* glsl */ `
   if (uBedOn > 0.001) {
-    float bedK = uBedOn * smoothstep(uBedC.y, uBedC.z, depth);
+    // Reconstruct metres below the displaced surface along the camera ray.
+    // Offset the lookup by the moving normal, rejecting above-water silhouettes.
+    float hit = depth;
+    float sceneWeight = 0.;
+    vec3 sceneLit = vec3(0.);
+    if (shoreClip.x > 0. && dist < 60.) {
+      ivec2 pixel = ivec2(gl_FragCoord.xy);
+      float surfaceZ = 1./gl_FragCoord.w;
+      float vertical = max(V.y,.01)*dist/surfaceZ;
+      float gap = (opaqueZ(pixel)-surfaceZ)*vertical;
+      if (gap >= -.003 && gap < 1.55) {
+        vec2 tilt = (viewMatrix * vec4(n.x,0.,n.z,0.)).xy;
+        ivec2 size = textureSize(tShoreDepth,0);
+        vec2 shift = clamp(tilt*uBedC.x*float(size.y)*max(gap,0.)/surfaceZ,vec2(-5.),vec2(5.));
+        ivec2 offset = clamp(ivec2(gl_FragCoord.xy+shift),ivec2(0),size-1);
+        float bent = (opaqueZ(offset)-surfaceZ)*vertical;
+        if (bent >= 0. && abs(bent-gap)<.25) {
+          gap = bent;
+          pixel = offset;
+        }
+        // Fade into the procedural texture at the mapped terrain and at distance.
+        sceneWeight = smoothstep(0.,.08,depth-gap)*(1.-smoothstep(45.,60.,dist));
+        hit = mix(depth,max(0.,gap),sceneWeight);
+        sceneLit = texelFetch(tSubmerged,pixel,0).rgb;
+      }
+    }
+    float bedK = uBedOn * max(sceneWeight,smoothstep(uBedC.y,uBedC.z,depth));
     if (bedK > 0.001) {
-      float bedCh = smoothstep(uBedB.z * 0.45, uBedB.z, depth);
-      // gravel bars: patches at the margins read shallower (the channel absorbs)
-      float bedBar = texture2D(tRipple, vWorld.xz / 57.0 + 0.31).b;
-      float bedDepth = depth * mix(1.0 - uBedA.w * (1.0 - smoothstep(0.38, 0.62, bedBar)), 1.0, bedCh);
-      float bedPath = bedDepth / max(cosT, 0.05) + bedDepth;
-      float bedT = exp(-uAbsorb * uBedA.z * bedPath);
-      // looking steeply down the bed shows through whatever the depth (round the raft)
-      float bedFloor = mix(uBedB.x, uBedB.y, bedCh) * smoothstep(0.30, 0.53, V.y)
-        * (1.0 - smoothstep(uBedB.z * 1.5, uBedB.z * 3.0, depth));
-      bedT = max(bedT, bedFloor);
+      float bedT = submergedVisibility(hit,cosT,uAbsorb*uBedA.z);
       float bedD = min(depth, 2.5);
       vec2 bedXZ = vWorld.xz + (n.xz * uBedC.x - V.xz / max(V.y, 0.3) * 0.75) * bedD;
       vec3 bedCol = texture2D(tBed, (bedXZ + n.xz*.42) * uBedA.x).rgb * uBedTint + uBedAdd;
@@ -172,9 +194,9 @@ export const BED_GLSL = /* glsl */ `
           bedLit += bedCol * uSunColor * (ca * uBedB.w * bedSun * bedFar * (1.0 - smoothstep(0.6, 3.0, depth) * 0.7));
         }
       }
-      vec3 bedUnder = mix(body, bedLit, bedT);
+      vec3 bedUnder = mix(body, mix(bedLit,sceneLit,sceneWeight), bedT);
       // Clear littoral water reveals cobbles, preserving the grazing horizon.
-      float clear = (1.0-smoothstep(1.45,2.65,depth))*smoothstep(.045,.28,V.y)
+      float clear = (1.0-smoothstep(1.45,2.65,hit))*smoothstep(.045,.28,V.y)
                   * (1.0-smoothstep(.65,1.1,uBedA.z));
       float mirror = F * (1.0-.88*clear);
       bedUnder=mix(bedUnder,bedUnder*vec3(.57,1.18,1.07)+body*.22,clear);

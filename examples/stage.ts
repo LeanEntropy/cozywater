@@ -80,7 +80,7 @@ export async function stage(
     wake: { window: 32 },
   });
   await water.ready;
-  // High quality samples opaque scene depth before drawing water.
+  // All tiers resolve opaque colour and depth before drawing water.
   const buffer = new T.WebGLRenderTarget(1, 1, { stencilBuffer: true, type: T.HalfFloatType });
   const present = new FullScreenQuad(new T.MeshBasicMaterial({ map: buffer.texture }));
   async function resize() {
