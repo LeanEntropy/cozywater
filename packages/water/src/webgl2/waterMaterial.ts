@@ -370,8 +370,10 @@ void main() {
 #ifdef CW_INTERACTIVE
   vec4 localWave=nearField(vWorld.xz);
   wk=mix(wk,vec3(0.),localWave.w);
-  wk.xy+=localWave.yz;
-  wk.z+=smoothstep(.025,.16,length(localWave.yz));
+  // Preserve small reflected ripples while limiting tilt at the impact.
+  float steep=length(localWave.yz);
+  wk.xy+=localWave.yz*(2.25/(1.+steep*4.));
+  wk.z+=.26*smoothstep(.12,.35,steep)*smoothstep(.006,.055,localWave.x);
 #endif
   slope += wk.xy+bankNormal*crest*.12;
 #ifdef WK_FRAG_SWELL
@@ -479,6 +481,12 @@ void main() {
     float gB = texture2D(tRipple, vWorld.xz / 0.47 - t * 0.03).b;
     glow = uGlowColor * min(wk.z, 1.0) * uWakeGlow * (0.03 + 0.4 * smoothstep(0.42, 0.8, gA * 0.55 + gB * 0.45));
   }
+#ifdef CW_INTERACTIVE
+  // Approximate light convergence under a curved surface. The raised
+  // wave focuses light toward the sun-facing flank, the trough spreads it.
+  float focus=localWave.x*11.-dot(localWave.yz,L.xz)*3.2;
+  water*=1.+focus/(1.+abs(focus)*1.65)*(.55+.45*sunVis);
+#endif
   water += glit + glow;
   a = clamp(a + dot(glit + glow, vec3(0.33)), 0.0, 1.0) * (sd<12.?1.:shore);
 

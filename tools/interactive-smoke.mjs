@@ -59,7 +59,7 @@ try {
   });
   console.log(gpu);
   assert.match(gpu, /NVIDIA.*T1200/i);
-  const report = await page.evaluate(async (compute) => {
+  const report = await page.evaluate(async ([compute, readback]) => {
     const T = await import("three");
     const { Water, Floater } = await import(compute ? "/webgpu.js" : "/index.js");
     const renderer = compute
@@ -235,7 +235,7 @@ try {
     await new Promise(requestAnimationFrame);
     if (water.heightAt(p.x, p.z) !== disabled || water.queries.ripples)
       throw Error("Late read survived disable");
-    water.enableInteractive({ follow: () => p, buoyancy: true });
+    water.enableInteractive({ follow: () => p, buoyancy: readback });
 
     // Windowed frame pacing and isolated solver cost. The surface draw
     // contributes to frame time but is outside the solver query.
@@ -295,6 +295,7 @@ try {
       return { samples: a.length, p50: at(0.5), p95: at(0.95), p99: at(0.99), max: at(1) };
     }
     const timing = {
+      readback,
       frames: stats(framesMs),
       solver: stats(solver),
       draws: renderer.info.render.drawCalls ?? renderer.info.render.calls,
@@ -318,7 +319,7 @@ try {
       settled,
       n,
     };
-  }, process.argv.includes("--webgpu"));
+  }, [process.argv.includes("--webgpu"), !process.argv.includes("--analytic-buoyancy")]);
   const { baseline, frames, ...metrics } = report;
   for (const [i, data] of [baseline, ...frames].entries())
     writeFileSync(

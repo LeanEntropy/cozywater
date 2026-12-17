@@ -116,7 +116,7 @@ export async function bank(
   terrain.receiveShadow = true;
   scene.add(terrain);
   const stones = new Model();
-  function rock(x: number, z: number, radius: number, y = Math.max(0, height(x, z))) {
+  function rock(x: number, z: number, radius: number, y = Math.max(0, height(x, z)), solid = true) {
     const g = new T.DodecahedronGeometry(radius, 1).rotateY(rand() * 6);
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) {
@@ -127,7 +127,7 @@ export async function bank(
     }
     g.computeVertexNormals();
     stones.part(g, [0x726363, 0x99847a, 0x726e70, 0xb49d89][Math.floor(rand() * 4)], x, y, z);
-    if (y <= 0) water.addObstacle({ x, z, radius: radius * 0.96 });
+    if (solid && y <= 0) water.addObstacle({ x, z, radius: radius * 0.96 });
   }
   for (let i = 0; i < 1300; i++) {
     const x = rand() * 36 - 18,

@@ -39,7 +39,7 @@ try {
   server = await preview({
     configFile: false,
     envDir: false,
-    root: resolve("examples"),
+    root: resolve(process.argv.find((arg) => arg.startsWith("--root="))?.slice(7) ?? "examples"),
     preview: { host: "127.0.0.1", port: 4801, strictPort: true },
   });
   console.log("preview PID", process.pid);
@@ -61,6 +61,37 @@ try {
   const report = {};
   const whole = process.argv.includes("--whole");
   for (const renderer of whole ? ["webgl2"] : ["webgl2", "webgpu"]) {
+    if (process.argv.includes("--rings")) {
+      // Identical impact and clock for both lighting states and the permeable obstacle controls.
+      for (const hour of [11, 17.5]) {
+        for (const [mode, x] of [
+          ["splash", -1.7],
+          ["post", -0.38],
+          ["openPost", -0.38],
+          ["rock", 2.15],
+          ["openRock", 2.15],
+        ]) {
+          await open(
+            renderer,
+            `&fixed&clean&tier=medium&hour=${hour}${mode.startsWith("open") ? "&" + mode : ""}`,
+          );
+          const click = await page.evaluate((x) => {
+            const v = demo.camera.position.clone().set(x, 0, 2.25).project(demo.camera);
+            return [((1 + v.x) * innerWidth) / 2, ((1 - v.y) * innerHeight) / 2];
+          }, x);
+          await page.mouse.click(...click);
+          let tick = 0;
+          for (const target of [1, 4, 6, 9, 13, 20]) {
+            await page.evaluate((n) => {
+              for (let i = 0; i < n; i++) demo.probe.step();
+            }, target - tick);
+            tick = target;
+            await shot(`${renderer}-${hour}-${mode}-${tick}`);
+          }
+        }
+      }
+      continue;
+    }
     if (whole || process.argv.includes("--bench")) {
       for (const tier of whole ? ["medium"] : ["medium", "low", "high"])
         for (const patch of ["off", "on"]) {
@@ -153,7 +184,7 @@ try {
     for (const mode of ["wade", "off", "splash", "post", "openPost"]) {
       await open(
         renderer,
-        `&fixed&clean${mode === "openPost" ? "&openPost" : mode === "off" ? "&patch=off" : ""}`,
+        `&fixed&clean${mode.startsWith("open") ? "&" + mode : mode === "off" ? "&patch=off" : ""}`,
       );
       if (mode === "wade" || mode === "off") await page.keyboard.down("s");
       else {

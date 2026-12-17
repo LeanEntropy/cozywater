@@ -24,6 +24,7 @@ import {
   DoubleSide,
   MathUtils,
   MeshBasicNodeMaterial,
+  type Node,
   Vector2,
   Vector4,
 } from "three/webgpu";
@@ -254,11 +255,17 @@ export function surface(
       host.wake === false
         ? vec3(0)
         : wakeUV.sub(0.5).abs().lessThan(0.5).all().select(wakeMap.sample(wakeUV).rgb, vec3(0));
+    let focusGain: Node<"float"> = float(1);
     if (patch) {
       const local = patch.sample(p);
-      wk = wk
-        .mul(local.w.oneMinus())
-        .add(vec3(local.yz, smoothstep(0.025, 0.16, local.yz.length())));
+      const focus = local.x.mul(11).sub(local.yz.dot(L.xz).mul(3.2));
+      focusGain = focus.div(focus.abs().mul(1.65).add(1)).mul(mapped.a.mul(0.45).add(0.55)).add(1);
+      const steep = local.yz.length();
+      const tilt = local.yz.mul(float(2.25).div(steep.mul(4).add(1)));
+      const lace = smoothstep(0.12, 0.35, steep)
+        .mul(smoothstep(0.006, 0.055, local.x))
+        .mul(0.26);
+      wk = wk.mul(local.w.oneMinus()).add(vec3(tilt, lace));
     }
     const slope = mix(
       layer(0),
@@ -419,7 +426,11 @@ export function surface(
     const foamColor = mix(foamLight, shoreLight.rgb, coverage.shore);
     return vec4(
       mix(
-        mix(base.add(highlight).add(wakeLight), foamColor, coverage.alpha),
+        mix(
+          (patch ? base.mul(focusGain) : base).add(highlight).add(wakeLight),
+          foamColor,
+          coverage.alpha,
+        ),
         fog,
         exp(eye.dot(eye).mul(density).mul(density).negate()).oneMinus(),
       ),

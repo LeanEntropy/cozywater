@@ -1,9 +1,10 @@
 # Changelog
 
-## 0.3.0 (unreleased)
+## 0.3.0 (2026-12-17)
 
 - Added an opt-in ripple field for WebGL2 and native WebGPU (TSL compute) with whole-texel tracking, moving discs, splash impulses, shore and obstacle reflection, and a radial transition to far wakes. See [Interactive water](docs/interactive.md) for current limits.
 - Added optional asynchronous ripple sampling for CPU height queries and floaters on both backends.
+- Splash impulses produce a train of widening, fading rings. Surface gradients bend the reflected light and the view of the bed. Broken foam stays near steep crests.
 - Added Duckling Cove at /demos/wade/ with steering, click splashes, a moving raft and controls for ripples, lighting and renderer.
 
 ## 0.2.0 (unreleased)

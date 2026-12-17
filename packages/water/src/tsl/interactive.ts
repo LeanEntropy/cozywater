@@ -117,6 +117,7 @@ export class InteractiveField {
           impulse.addAssign(a.w.mul(k).mul(k));
         });
         const next = h
+          .add(lap.mul(0.013))
           .add(v)
           .add(impulse)
           .mul(float(0.999).sub(edge.mul(0.2)))

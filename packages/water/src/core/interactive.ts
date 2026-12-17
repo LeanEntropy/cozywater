@@ -65,7 +65,7 @@ export function patchSettings(options: InteractiveOptions, tier: Tier) {
   )
     throw Error("Invalid patch grid");
   const cell = size / (resolution || 1);
-  // Five-point Laplacian requires (speed * dt / dx)^2 <= 1/2.
+  // Five-point stability with height diffusion D requires Courant^2 + 2D <= 0.5.
   const courant2 = Math.min(0.45, ((speed * step) / cell) ** 2);
   return { size, resolution, cell, courant2 };
 }
@@ -88,6 +88,9 @@ export class PatchInputs {
   private readonly bodies = new Map<Disturber, WaterPoint>();
 
   private readonly pulses: ObstacleWithStrength[] = [];
+  // Keep the latest impacts for two weaker rebounds. Fresh inputs always
+  // have priority over rebounds in the fixed-size GPU source buffer.
+  private readonly rebounds: ObstacleWithStrength[] = [];
   private readonly sources = new Float32Array(capacity * 3 * 4);
   private readonly obstacles = new Float32Array(capacity * 4);
   private time = 0;
@@ -117,7 +120,7 @@ export class PatchInputs {
   splash(pos: WaterPoint, strength: number, radius: number) {
     disc(radius, strength);
     if (this.pulses.length >= capacity) return false;
-    this.pulses.push({ ...validPoint(pos), strength, radius });
+    this.pulses.push({ ...validPoint(pos), strength, radius, age: 0 });
     return true;
   }
   advance(dt: number, dispatch: (s: PatchStep) => void) {
@@ -157,6 +160,24 @@ export class PatchInputs {
       for (const p of this.pulses) {
         this.sources.set([p.x, p.z, Math.max(cell * 1.5, p.radius), p.strength], 4 * count++);
       }
+      // Two smaller returning crests after the initial trough. Advance
+      // on solver ticks so the wave spacing survives irregular frame times.
+      for (const p of this.rebounds) {
+        p.age++;
+        if (p.age !== 12 && p.age !== 24) continue;
+        if (count < capacity * 3) {
+          const gain = p.age === 12 ? 0.58 : 0.3;
+          this.sources.set(
+            [p.x, p.z, Math.max(cell * 1.5, p.radius), p.strength * gain],
+            4 * count++,
+          );
+        }
+      }
+      while (this.rebounds[0]?.age === 24) this.rebounds.shift();
+      for (const p of this.pulses) {
+        if (this.rebounds.length === capacity) this.rebounds.shift();
+        this.rebounds.push(p);
+      }
       dispatch({
         x: ix * cell,
         z: iz * cell,
@@ -182,5 +203,6 @@ export class PatchInputs {
   }
 }
 interface ObstacleWithStrength extends Obstacle {
+  age: number;
   strength: number;
 }

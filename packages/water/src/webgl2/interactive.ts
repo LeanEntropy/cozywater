@@ -48,7 +48,8 @@ void main(){
    impulse+=src.w*k*k;
  }
  v=clamp(v,-.25,.25);
- h=clamp((h+v+impulse)*(.999-.2*edge),-.45,.45);
+ // A little diffusion damps short wavelengths first, widening outgoing fronts.
+ h=clamp((h+.013*lap+v+impulse)*(.999-.2*edge),-.45,.45);
  gl_FragColor=vec4(h,v,vec2(r-l,t-b)*(.5/cell));
 }
 `;

@@ -11,7 +11,7 @@ const { params, scene, water, start, controls, camera, canvas, tier, onTier } = 
   "lake",
   "Duckling Cove",
   "WASD or arrows to wade · Click to splash · Drag to orbit",
-  [0, 7.6, 12],
+  [0, 6.2, 10.2],
   [0, 0, 2.8],
   {
     source: { heightmap: cove },
@@ -21,7 +21,7 @@ const { params, scene, water, start, controls, camera, canvas, tier, onTier } = 
 );
 water.setPreset({ swell: 0.26, wakeFoam: 1.25 });
 const { rock, stones } = await bank(scene, water, cove, 144);
-const post = { x: 1, z: 2.25, radius: 0.32 };
+const post = { x: 1, z: 2.25, radius: 0.46 };
 const rocks = [
   [-5, 2, 1.13],
   [-4.15, 2.65, 0.48],
@@ -31,13 +31,14 @@ const rocks = [
   [-6, -1, 2],
   [6, -1, 1.8],
 ];
-for (const [x, z, r] of rocks) rock(x, z, r);
+const solidRocks = !(params.has("probe") && params.has("openRock"));
+for (const [x, z, r] of rocks) rock(x, z, r, undefined, solidRocks);
 reeds(stones, cove);
-stones.part(new T.CylinderGeometry(0.29, 0.36, 2.4, 14), 0x784832, post.x, 0, post.z);
-stones.part(new T.CylinderGeometry(0.265, 0.265, 0.012, 14), 0xe8a867, post.x, 1.2, post.z);
+stones.part(new T.CylinderGeometry(0.4, 0.52, 2.4, 14), 0x784832, post.x, 0, post.z);
+stones.part(new T.CylinderGeometry(0.38, 0.38, 0.012, 14), 0xe8a867, post.x, 1.2, post.z);
 for (let i = 0; i < 4; i++)
   stones.part(
-    new T.TorusGeometry(0.3, 0.035, 7, 20).rotateX(Math.PI / 2),
+    new T.TorusGeometry(0.41, 0.035, 7, 20).rotateX(Math.PI / 2),
     0xf5c984,
     post.x,
     1.07 - 0.065 * i,
@@ -119,7 +120,7 @@ canvas.addEventListener("pointerup", (e) => {
     camera,
   );
   const hit = ray.ray.intersectPlane(new T.Plane(new T.Vector3(0, 1, 0)), new T.Vector3());
-  if (hit && cove(hit.x, hit.z) < 0) water.splash(hit, 0.21, 0.46);
+  if (hit && cove(hit.x, hit.z) < 0) water.splash(hit, 0.32, 0.53);
 });
 const blocks = [...rocks, [post.x, post.z, post.radius]];
 const pressed = (key: string, arrow: string) => Number(keys.has(key) || keys.has(arrow));

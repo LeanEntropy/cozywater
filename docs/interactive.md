@@ -1,4 +1,4 @@
-# Interactive water (0.3.0 in development)
+# Interactive water (0.3.0)
 
 Both `cozywater` (WebGL2) and `cozywater/webgpu` (native WebGPU) support an optional local wave simulation. Initialize the WebGPU renderer before use.
 
@@ -17,6 +17,8 @@ if (water.enableInteractive({ size: 30, follow: () => swimmer.position })) {
 
 Positions are world X/Z in metres. Follow and body callbacks may return live Vector3s. A moving disc adds the difference between two smooth displacement profiles. A stationary disc stops injecting waves. The default strength is 0.08 m. Strengths are signed metres within ±1 and radii must be positive and at most 100 m. Splash returns false if disabled or if 16 splashes already await the next tick. Up to 16 moving discs are supported. Registration returns a removal handle. Enable again to reset the patch and clear all moving discs and queued impulses.
 
+Each splash emits a first displacement, then two smaller returning crests at 12 and 24 ticks. The last 16 impacts retain their rebounds. Moving bodies and fresh splashes take priority when the source buffer fills. A small amount of height diffusion damps short waves faster, so wave fronts broaden as they spread. Both renderers amplify gentle slopes and limit strong ones before calculating reflection, refraction and glitter. Only steep raised crests contribute to the wake foam.
+
 The solver uses the primary shore SDF and the first 16 registered obstacles intersecting the patch circle in registration order. A mesh obstacle uses its bounding sphere. Solids return the neighbouring water height at their boundary, which reflects incoming waves. Overlapping bodies at distinct levels do not have independent simulations.
 
 ## Timing, costs and limits
@@ -24,7 +26,7 @@ The solver uses the primary shore SDF and the first 16 registered obstacles inte
 - At enable time Medium selects 192², High and Ultra select 256². Low returns false unless an explicit resolution is supplied. Pass an even resolution from 16 through 512 and a size from 1 to 1000 m. Re-enable after a tier change to select the new resolution.
 - Each tick uses one WebGL2 draw at patch resolution or one WebGPU TSL compute dispatch with one invocation per cell. Two RGBA16F targets cost 576 KiB on Medium and 1 MiB on High. WebGL2 requires half-float colour attachments. Native WebGPU uses a pair of storage textures. The surface samples displacement in the vertex stage and cached gradients in the fragment stage.
 - The fixed 60 Hz damped wave solver advances at most eight steps per update, dropping excess elapsed time after a long pause. Speed is 4 m/s or slower on fine grids to keep the squared Courant number at or below 0.45. Heights are bounded at ±0.45 m. Scrolling copies whole texels by integer lookup and zeroes uncovered cells.
-- The analytic surface remains active everywhere. Between 34% and 49% of the width from the centre, the patch fades out radially and the existing wake fades in. Register near-field bodies as disturbers as well as wake sources to keep their far trails. Strong slopes feed the existing wake foam texture. Surface gradients lag height by one tick. By default CPU queries remain analytic and there is no patch readback.
+- The analytic surface remains active everywhere. Between 34% and 49% of the width from the centre, the patch fades out radially and the existing wake fades in. Register near-field bodies as disturbers as well as wake sources to keep their far trails. Surface gradients lag height by one tick. By default CPU queries remain analytic and there is no patch readback.
 
 ## Custom WebGL2 render loops
 
@@ -50,7 +52,7 @@ After building, run `node tools/wade.mjs <output-directory>` on the T1200 with p
 
 After building, run `node tools/interactive-smoke.mjs <output-directory>` on the T1200 in windowed Chrome. Append `--webgpu` and use a different output directory to check native compute. This diagnostic uses full-grid test reads and checks a small live Floater against the four central texels before disabling during an outstanding read. It records six frames at a fixed analytic time, checks patch-off image equality, compares reflected pressure with the obstacle removed, and samples the field every 600 ticks during 36,000 consecutive splash updates. The ten minutes are simulation time. It also compares the central heights after scrolling seven cells on X and minus four on Z with a stationary control.
 
-The final ten seconds now enable buoyancy and measure one Medium tick per frame on a 192 by 192 grid with one moving body and periodic splashes. The test draws a 960 by 540 surface with reflections and far wakes disabled. The solver query excludes surface rendering. WebGPU waits for the timestamp results during this diagnostic. Hardware timings vary and the WebGPU timer is quantized.
+Use `--analytic-buoyancy` to time the solver without readback, as in CozyRaft. The CPU probe check still runs before timing. By default the final ten seconds enable buoyancy and measure one Medium tick per frame on a 192 by 192 grid with one moving body and periodic splashes. The test draws a 960 by 540 surface with reflections and far wakes disabled. The solver query excludes surface rendering. WebGPU waits for the timestamp results during this diagnostic. Hardware timings vary and the WebGPU timer is quantized.
 
 Earlier baseline with buoyancy off
 
@@ -84,11 +86,13 @@ For a separate Medium WebGL2 control, add `--whole` to the benchmark command and
 
 At fixed poses in pond, lake shore and river at 11:00 and 17:30 with interaction disabled, all six WebGL2 canvas PNGs matched the 0.2.0 baseline (823e096) byte for byte. All six WebGPU page screenshots matched too. Two WebGL2 page screenshots differed by one channel level on up to 197 pixels after compositing.
 
+After building, run `node tools/wade.mjs <output> --rings` on a T1200 with a visible desktop. For each backend it captures a splash, post and rock plus permeable controls for both obstacles at 11:00 and 17:30. The six frames are 50, 200, 300, 450, 650 and 1000 ms after impact. The controls also remove contact foam. Look for a returning front on the impact side away from the contact line. To compare against an older build, pass `--root=<directory>` pointing at the parent of its examples `dist` folder and choose a different output directory.
+
 ## CozyRaft integration
 
 The game uses a 30 m patch centred on the raft or on the player while wading. Moving discs follow the leading deck edge, the player and nearby floating timber. Jump entry and timber impacts inject splashes. Low leaves the simulation off. CPU buoyancy remains analytic.
 
-On Medium, one windowed Chrome session on the T1200 measured four consecutive runs of at least ten seconds per scene. Only the grid switched between disabled and 192². The far wake stayed enabled. Each EXT_disjoint_timer_query_webgl2 query covered the whole frame, including the rest of the game.
+Before the splash rebound change, one Medium windowed Chrome session on the T1200 measured four consecutive runs of at least ten seconds per scene. Only the grid switched between disabled and 192². The far wake stayed enabled. Each EXT_disjoint_timer_query_webgl2 query covered the whole frame, including the rest of the game.
 
 | GPU p95 in ms | Off | On | On | Off |
 | --- | ---: | ---: | ---: | ---: |
@@ -96,3 +100,5 @@ On Medium, one windowed Chrome session on the T1200 measured four consecutive ru
 | Stone Door opening | 5.96 | 6.00 | 6.08 | 6.17 |
 
 The largest increase between adjacent off/on samples was 0.04 ms. Earlier runs in separate browser sessions gave much higher GPU p95 with the patch enabled (18.73 and 18.67 ms respectively, versus 6.00 and 5.92 ms disabled). The difference did not recur in the same-browser test. Frame p95 stayed at 18.4–18.5 ms, close to the idle control on the locked desktop. These results do not establish unlocked performance.
+
+On an unlocked T1200 after the rebound change, the same four runs gave 17.36/5.65/5.73/5.80 ms GPU p95 on BeechRun and 5.68/5.74/5.72/5.64 ms at Stone Door. Frame p95 was 16.8 ms throughout. The first disabled run was an outlier. These are whole-frame measurements.

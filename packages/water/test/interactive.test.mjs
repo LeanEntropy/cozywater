@@ -43,6 +43,44 @@ test("substeps scroll by whole texels only once, preserve fractional time and co
   assert.throws(() => tick(NaN));
 });
 
+test("splash rebounds stay at the impact and follow the fixed clock", () => {
+  const run = (batch) => {
+    const p = { x: 0, z: 1 };
+    const inputs = new PatchInputs({ follow: () => p }, "medium");
+    assert(inputs.splash(p, 0.25, 0.5));
+    p.x = 2;
+    const hits = [];
+    let tick = 0;
+    for (let i = 0; i < 32; i += batch) {
+      inputs.advance(batch * step, (s) => {
+        if (s.count) hits.push([tick, ...s.sources.slice(0, 4)]);
+        tick++;
+      });
+    }
+    return hits;
+  };
+  assert.deepEqual(run(1), run(8));
+  assert.deepEqual(run(8), [
+    [0, 0, 1, 0.5, 0.25],
+    [12, 0, 1, 0.5, Math.fround(0.145)],
+    [24, 0, 1, 0.5, Math.fround(0.075)],
+  ]);
+});
+
+test("full splash and moving-body queues take priority over rebounds", () => {
+  const p = { x: 0, z: 0 };
+  const inputs = new PatchInputs({ follow: () => p }, "medium");
+  for (let i = 0; i < 16; i++) inputs.addDisturber({ position: () => p, radius: 0.3 });
+  for (let tick = 0; tick < 24; tick++) {
+    p.x += 0.01;
+    for (let i = 0; i < 16; i++) assert(inputs.splash(p, 0.125, 0.5));
+    inputs.advance(step, (s) => {
+      assert.equal(s.count, 48);
+      assert.equal(s.sources[191], 0.125);
+    });
+  }
+});
+
 test("moving discs interpolate, stationary discs do not pump, and contact removals reach the solver", () => {
   const p = { x: 0, z: 0 };
   const solids = new Set([{ ...p, radius: 0.2 }]);
