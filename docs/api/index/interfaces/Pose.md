@@ -32,6 +32,14 @@
 
 ***
 
+### y?
+
+> `optional` **y?**: `number`
+
+World height in metres. Supply on consecutive box poses to emit rings from bobbing.
+
+***
+
 ### yaw?
 
 > `optional` **yaw?**: `number`

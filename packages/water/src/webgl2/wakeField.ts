@@ -38,7 +38,8 @@ const fragment = /* glsl */ `
 uniform vec3 uRect;           // centre x, centre z, size (m)
 uniform float uTime;
 uniform sampler2D footprint;
-uniform float shape[N_SRC];
+uniform vec4 packets[2*N_SRC];
+uniform vec3 shape[N_SRC]; // kind, longitudinal axis (independent of velocity)
 uniform vec3 splash;
 uniform vec4 hullPose; // cos, sin, turn rate, map width
 uniform int uCount;
@@ -108,13 +109,15 @@ vec3 trailWake(vec2 xz) {
   float sig = 0.55 + 0.1 * tBow;
   float env = exp(-x * x / (sig * sig)) * exp(-tBow / ta) * smoothstep(0.0, 0.5, tBow) * spK;
   acc.xy += nl * (-sin(x * 3.6)) * env * 0.3;
-  acc.z += exp(-x * x / (0.5 + 0.3 * tBow)) * exp(-tBow / 1.6) * smoothstep(0.1, 0.5, tBow) * spK * 0.6;
+  // Keep broad bow arms in the normal only. Bubbles decay close behind the stern.
+  acc.z *= (1. - smoothstep(.12, .9, tStern)) * smoothstep(.04, .45, s0.w);
   return acc * mask * tailK * uTrailHull.z;
 }
 
 void main() {
   vec2 xz = uRect.xy + (vUv - 0.5) * uRect.z;
   float t = uTime;
+  float collar = 0.;
   vec3 acc = vec3(0.0);
   if (splash.z > 0.) {
     vec2 d = xz - splash.xy;
@@ -136,12 +139,13 @@ void main() {
     vec2 q = abs(vec2(along, lat)) - (sd.zw - 1.2);
     float r = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 1.2;
     float spd = s.w;
-    bool raft = shape[i] > 0.5;
+    bool raft = shape[i].x > 0.5;
     // Human-scale contacts need a small radius and tighter rings than a hull.
-    bool legs = shape[i] < -.5 && sd.w < .25;
- if(shape[i]<-.5)r=length(d)-sd.w;
+    bool legs = shape[i].x < -.5 && sd.w < .25;
+ if(shape[i].x<-.5)r=length(d)-sd.w;
  else if(!raft){
- vec2 box=abs(vec2(along,lat))-sd.zw;
+ vec2 axis=shape[i].yz;
+ vec2 box=abs(vec2(dot(d,axis),dot(d,vec2(-axis.y,axis.x))))-sd.zw;
  r=length(max(box,0.))+min(max(box.x,box.y),0.);
  }
     if (legs) {
@@ -159,6 +163,19 @@ void main() {
     // soft lapping rings round a hull at rest (they give way to the wake once it moves)
     float ringEnv = exp(-max(r, 0.0) * 0.6) * step(0.0, r);
     float ring = sin(r * 3.4 - t * 2.2) * ringEnv;
+    if (shape[i].x == 0.) {
+      ring = 0.;
+      for(int j=0;j<2;j++){
+        vec4 wave=packets[2*i+j];
+        if(wave.w<=0.) continue;
+        vec2 delta=xz-wave.xy;
+        float age=wave.z;
+        float offset=length(delta)-min(sd.z,sd.w)-age*1.55;
+        float u=offset/(.34+.16*age);
+        float amp=.19*wave.w*smoothstep(0.,.13,age)*(1.-smoothstep(.15,mix(.85,1.6,wave.w),age));
+        acc.xy+=normalize(delta+1e-4)*sin(u*3.)*exp(-u*u)*amp*s.z;
+      }
+    }
     if (legs) {
       ring = sin(r * 8. - t * 5.) * ringEnv * exp(-max(0.,r)) * 2.5;
       acc.z += max(0.,ring) * s.z * .52;
@@ -175,7 +192,9 @@ void main() {
       float exposed=mix(smoothstep(-.15,.6,dot(normalize(d+1e-4),vec2(.6,.8))),bow,smoothstep(.1,.7,spd));
       acc.z+=exposed*(1.-smoothstep(.04,.3,abs(r)))*(.56+.09*sin(t*1.96))*s.z;
     }
-    acc.z += exp(-abs(r) * 1.9) * (0.22 + 0.5 * smoothstep(0.3, 3.0, spd) * bow) * s.z;
+    float bubbles = (1. - smoothstep(.015, .19, abs(r))) * (0.46 + 0.23 * smoothstep(0.3, 3.0, spd) * bow) * s.z;
+    acc.z += bubbles;
+    if(shape[i].x == 0.) collar += bubbles;
     // a body with no path trail (a rock in the current): a short V and a foam streak downstream
     bool trailOwner = uTrailN >= 2 && i == int(uTrailHull.w);
     float behind = -along - sd.z;
@@ -184,16 +203,16 @@ void main() {
       float len = legs ? 1.1 : 3.0 + 5.0 * min(spd, 2.0);
       float arm = abs(lat) - sd.w * 0.6 - behind * 0.34;
       float armW = exp(-arm * arm / (0.2 + behind * 0.05)) * exp(-behind / len);
-      acc.xy += perp * sign(lat) * armW * fadeIn * sin(behind * 2.6 - t * 4.0) * 0.07 * min(spd, 2.0) * s.z;
+      acc.xy += perp * sign(lat) * armW * fadeIn * sin(behind * 2.6 - t * 4.0) * 0.07 * min(spd, 2.0) * smoothstep(.15,.75,spd) * s.z;
       float streak = exp(-lat * lat / (sd.w * sd.w * 0.35 + behind * 0.25)) * exp(-behind / (len * 0.7)) * fadeIn;
-      acc.z += (armW * 0.3 + streak * 0.5) * min(spd, 1.5) * s.z;
+      acc.z += (1. - smoothstep(.2, 1.5, behind)) * streak * .46 * min(spd, 1.5) * s.z;
     }
   }
   acc += trailWake(xz);
   // fade to zero at the field border (no seam where the water stops reading it)
   vec2 e = min(vUv, 1.0 - vUv);
   acc *= smoothstep(0.0, 0.1, min(e.x, e.y));
-  gl_FragColor = vec4(acc, 1.0);
+  gl_FragColor = vec4(acc, collar*smoothstep(0.,.1,min(e.x,e.y)));
 }
 `;
 

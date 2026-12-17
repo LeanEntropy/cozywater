@@ -113,22 +113,23 @@ export function shoreline(sim: Simulation, contacts: ReturnType<typeof createCon
       p.dot(vec2(1.72, 1.16)).add(cycles.mul(6.283)).sin().mul(0.17).add(0.85).add(crest.mul(0.1)),
     );
     const fuv = p.div(1.9).sub(current.mul(clock).mul(0.35)).add(drift.mul(0.03));
-    const a = foam.sample(fuv).rg;
-    const fm = mix(
-      a,
-      foam.sample(fuv.mul(2.3).add(vec2(0.37, clock.mul(0.015)))).gr,
-      full.mul(0.4),
-    );
+    const a = foam.sample(fuv).rgb;
+    const fine = foam.sample(fuv.mul(2.3).add(vec2(0.37, clock.mul(0.015)))).rgb;
+    const bubbles = a.b.max(fine.b.mul(0.78).mul(full));
+    const fm = mix(a.rg, fine.gr, full.mul(0.4));
     const strength = ring.add(wake).add(band.mul(foamStrength).add(riffle).mul(0.8)).saturate();
     const zone = band.add(contact);
+    const localFoam = smoothstep(0, 0.06, ring.add(wake));
+    const body = mix(fm.y, a.g, localFoam);
     const amt = pow(
-      strength.mul(mix(1, fm.y.mul(0.75).add(0.42), smoothstep(0, 0.4, zone))).max(0.00001),
+      strength.mul(mix(1, body.mul(0.75).add(0.42), smoothstep(0, 0.4, zone))).max(0.00001),
       erosion,
     );
-    const pattern = mix(fm.x, fm.x.max(fm.y), smoothstep(0.35, 0.9, amt));
+    const lace = mix(fm.x, fm.x.max(fm.y), smoothstep(0.35, 0.9, amt));
+    const pattern = mix(lace, bubbles.mul(a.g.mul(0.37).add(0.55)), localFoam);
     const alpha = smoothstep(0.88, 1.26, pattern.add(amt.mul(1.3)))
       .mul(smoothstep(0.02, 0.1, amt))
-      .mul(fm.y.mul(0.35).add(0.5))
+      .mul(body.mul(0.35).add(0.5))
       .min(0.8)
       .mul(smoothstep(70, 170, eye).oneMinus());
     return { alpha, shore: smoothstep(0, 0.2, zone) };

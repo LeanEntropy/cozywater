@@ -4,6 +4,8 @@ import type { WakeSource, WakeState } from "./wakeState.js";
 export interface Pose {
   x: number;
   z: number;
+  /** World height in metres. Supply on consecutive box poses to emit rings from bobbing. */
+  y?: number;
   yaw?: number;
   vx?: number;
   vz?: number;
@@ -23,7 +25,10 @@ export interface Source {
 type Flow = (x: number, z: number) => { x: number; z: number };
 export class SourceTracker<Field extends WakeState> {
   readonly field: Field;
-  private readonly entries = new Map<string, { config: Source; last?: Pose | undefined }>();
+  private readonly entries = new Map<
+    string,
+    { config: Source; last?: Pose | undefined; waves?: T.Vector4[] | undefined }
+  >();
   private serial = 0;
   private time: number | undefined;
   private hull: string | undefined;
@@ -84,10 +89,15 @@ export class SourceTracker<Field extends WakeState> {
       const c = entry.config;
       const obj = c.object;
       const p: Pose | undefined = obj
-        ? { ...obj.getWorldPosition(new T.Vector3()), yaw: obj.rotation.y }
+        ? {
+            ...obj.getWorldPosition(new T.Vector3()),
+            // getWorldPosition refreshes the matrix. Project local +Z onto the water.
+            yaw: Math.atan2(obj.matrixWorld.elements[8], obj.matrixWorld.elements[10]),
+          }
         : c.pose?.();
       if (!p) {
         entry.last = undefined;
+        entry.waves = undefined;
         continue;
       }
       const old = entry.last;
@@ -105,11 +115,35 @@ export class SourceTracker<Field extends WakeState> {
         this.field.pose.set(cos, sin, step && old ? (yaw - (old.yaw ?? 0)) / step : 0, c.span ?? 0);
       const moving = speed > (hull ? 0.001 : 0);
       const r = c.radius ?? 0.5;
+      // Emit at the water the box actually displaced. Older rings drift with
+      // the current and keep expanding after the object stops or changes course.
+      if (c.footprint === "box") {
+        entry.waves ??= [];
+        const waves = entry.waves;
+        if (jump || (old && Math.hypot(p.x - old.x, p.z - old.z) > 1 + 12 * step)) waves.length = 0;
+        else if (step && old) {
+          for (const w of waves) {
+            w.x += current.x * step;
+            w.y += current.z * step;
+            w.z += step;
+          }
+          while ((waves.at(-1)?.z ?? 0) >= 1.6) waves.pop();
+          // A mooring swing should barely register. Reserve full power for travel
+          // or an abrupt plunge, and ignore missing height samples.
+          const heave = p.y === undefined || old.y === undefined ? 0 : Math.abs(p.y - old.y) / step;
+          const power = Math.min(1, Math.hypot(heave * 1.25, speed * 0.38));
+          if (power > 0.035 && (waves[0]?.z ?? 1) >= 0.8) {
+            waves.unshift(new T.Vector4(p.x, p.z, 0, power));
+          }
+        }
+      }
       sources.push({
+        ...(entry.waves ? { waves: entry.waves } : {}),
         id,
         x: p.x,
         z: p.z,
         speed,
+        ...(c.footprint === "box" && p.yaw !== undefined ? { yaw } : {}),
         dirX: moving ? vx / speed : hull ? -sin : 0,
         dirZ: moving ? vz / speed : hull ? -cos : 1,
         strength: p.strength ?? c.strength ?? 1,

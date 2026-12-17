@@ -251,13 +251,16 @@ export function surface(
       }
     });
     const wakeUV = p.sub(wakeRect.xy).div(wakeRect.z).add(0.5);
-    let wk =
+    const field =
       host.wake === false
-        ? vec3(0)
-        : wakeUV.sub(0.5).abs().lessThan(0.5).all().select(wakeMap.sample(wakeUV).rgb, vec3(0));
+        ? vec4(0)
+        : wakeUV.sub(0.5).abs().lessThan(0.5).all().select(wakeMap.sample(wakeUV), vec4(0));
+    let wk = field.rgb;
+    let facingWake = wk.xy.dot(V.xz.mul(3.2).sub(L.xz.mul(2)));
     let focusGain: Node<"float"> = float(1);
     if (patch) {
       const local = patch.sample(p);
+      facingWake = facingWake.mul(local.w.oneMinus());
       const focus = local.x.mul(11).sub(local.yz.dot(L.xz).mul(3.2));
       focusGain = focus.div(focus.abs().mul(1.65).add(1)).mul(mapped.a.mul(0.45).add(0.55)).add(1);
       const steep = local.yz.length();
@@ -265,7 +268,7 @@ export function surface(
       const lace = smoothstep(0.12, 0.35, steep)
         .mul(smoothstep(0.006, 0.055, local.x))
         .mul(0.26);
-      wk = wk.mul(local.w.oneMinus()).add(vec3(tilt, lace));
+      wk = wk.mul(local.w.oneMinus()).add(vec3(tilt, lace.add(field.a.mul(local.w))));
     }
     const slope = mix(
       layer(0),
@@ -387,7 +390,9 @@ export function surface(
       refl,
       pow(V.y.saturate().oneMinus(), 4).mul(0.18).add(0.012),
     );
-    const base = mix(ramp, foot, join.mul(0.89));
+    const base = mix(ramp, foot, join.mul(0.89)).mul(
+      facingWake.div(facingWake.abs().mul(1.65).add(1)).add(1),
+    );
     const spec = pow(n.dot(L.add(V).normalize()).max(0), shine)
       .mul(shine.add(8))
       .div(70)

@@ -290,11 +290,11 @@ vec3 rainRings(vec2 xz, float t) {
 }
 
 // wake/interaction: one fetch from the field (wakeField.ts); RG slope, B intensity
-vec3 wake(vec2 xz) {
-  if (uWakeRect.w < 0.5) return vec3(0.0);
+vec4 wake(vec2 xz) {
+  if (uWakeRect.w < 0.5) return vec4(0.0);
   vec2 uv = (xz - uWakeRect.xy) / uWakeRect.z + 0.5;
-  if (uv.x <= 0.0 || uv.y <= 0.0 || uv.x >= 1.0 || uv.y >= 1.0) return vec3(0.0);
-  return texture2D(tWake, uv).rgb;
+  if (uv.x <= 0.0 || uv.y <= 0.0 || uv.x >= 1.0 || uv.y >= 1.0) return vec4(0.0);
+  return texture2D(tWake, uv);
 }
 
 vec3 skyAnalytic(vec3 R) {
@@ -387,13 +387,18 @@ void main() {
     rainE = rr.z * rainK;
   }
 #ifdef WK_DEBUG_NOWAKE
-  vec3 wk = vec3(0.0);
+  vec4 field = vec4(0.0);
 #else
-  vec3 wk = wake(vWorld.xz)*wakeGain;
+  vec4 field = wake(vWorld.xz)*wakeGain;
 #endif
+  vec3 wk=field.rgb;
+  // Grazing flanks catch more skylight, opposite flanks face the bed.
+  float facingWake=dot(wk.xy,V.xz*3.2-L.xz*2.);
+
 #ifdef CW_INTERACTIVE
   vec4 localWave=nearField(vWorld.xz);
-  wk=mix(wk,vec3(0.),localWave.w);
+  facingWake*=1.-localWave.w;
+  wk=mix(wk,vec3(0.,0.,field.a),localWave.w);
   // Preserve small reflected ripples while limiting tilt at the impact.
   float steep=length(localWave.yz);
   wk.xy+=localWave.yz*(2.25/(1.+steep*4.));
@@ -532,6 +537,7 @@ void main() {
 #endif
   water*=1.+focus/(1.+abs(focus)*1.65)*(.55+.45*sunVis);
 #endif
+  water*=1.+facingWake/(1.+abs(facingWake)*1.65);
   water += glit + glow;
   a = clamp(a + dot(glit + glow, vec3(0.33)), 0.0, 1.0) * (sd<12.?1.:shore);
 
@@ -561,19 +567,27 @@ void main() {
   // cozywater:foam
   if (foamNeed > 0.004) {
     vec2 fuv = vWorld.xz / 1.9 - flow * t * 0.35 + uWind * t * 0.03;
-    vec2 fm = texture2D(tFoam, fuv).rg;
+    vec3 sampleFoam = texture2D(tFoam, fuv).rgb;
+    vec2 fm = sampleFoam.rg;
+    float bubbles = sampleFoam.b;
 #ifdef WK_FOAM2
-    fm = fm * 0.6 + texture2D(tFoam, fuv * 2.3 + vec2(0.37, t * 0.015)).gr * 0.4;
+    vec3 fineFoam = texture2D(tFoam, fuv * 2.3 + vec2(0.37, t * 0.015)).rgb;
+    fm = fm * 0.6 + fineFoam.gr * 0.4;
+    bubbles = max(bubbles, fineFoam.b * .78);
 #endif
     // erosion: thick foam shows its body, thin foam only the lace between the bubbles, none at 0
     float amt = clamp(wakeF + shoreBand * uShoreFoam * 0.8 + riffle * 0.8, 0.0, 1.0);
-    amt*=mix(1.,.42+.75*fm.g,smoothstep(0.,.4,shoreBand+contact));
+    float localFoam = smoothstep(0.,.06,wakeF);
+    float body = mix(fm.g, sampleFoam.g, localFoam);
+    amt*=mix(1.,.42+.75*body,smoothstep(0.,.4,shoreBand+contact));
     #ifdef CW_CONTROLS
     amt=pow(max(amt,.00001),cwFoam.y);
 #endif
     float pat = mix(fm.r, max(fm.r, fm.g), smoothstep(0.35, 0.9, amt));
+    // Keep cellular lace on the shore, never in the moving contact band.
+    pat = mix(pat, bubbles * (.55 + .37 * sampleFoam.g), localFoam);
     float foamK = smoothstep(0.88 - amt * 1.3, 1.26 - amt * 1.3, pat) * smoothstep(0.02, 0.1, amt);
-    foamK = clamp(foamK * (0.5 + 0.35 * fm.g), 0.0, 0.8) * foamFar;
+    foamK = clamp(foamK * (0.5 + 0.35 * body), 0.0, 0.8) * foamFar;
     vec3 foamCol = (uBodyLight * 0.95 + uSunColor * max(L.y, 0.0) * 0.22 * sunVis) * vec3(0.95, 0.97, 1.0);
     foamCol=mix(foamCol,shoreLight,smoothstep(0.,.2,contact+shoreBand));
     water = mix(water, foamCol * max(a, foamK), foamK);

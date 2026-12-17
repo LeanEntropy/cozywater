@@ -63,10 +63,11 @@ function valueNoise(qx: number, qy: number, p: number, lat: Float32Array): numbe
 }
 
 /**
- * tFoam (RG8, 256 px, tileable, mipmapped), cellular foam.
+ * tFoam (RGBA8, 256 px, tileable, mipmapped), cellular foam.
  *   R = lace: the walls between Worley cells (10 across the tile) with a finer octave (23 across):
  *       what is left of foam as it thins.
  *   G = body: soft blobs (7 across) with small bubbles (31 across): where foam is still thick.
+ *   B = rounded contact bubbles from distances to centres, independent of cell edges.
  * The water erodes R/G against the foam amount, so foam dissolves into lace instead of fading as a
  * flat white.
  */
@@ -128,7 +129,7 @@ export function makeFoamTexture(): THREE.DataTexture {
       const o = (y * N + x) * 4;
       data[o] = Math.round(Math.min(1, lace) * 255);
       data[o + 1] = Math.round(Math.min(1, body) * 255);
-      data[o + 2] = 0;
+      data[o + 2] = Math.round(255 * (1 - sst(0.09, 0.49, d[0])));
       data[o + 3] = 255;
     }
   const tex = new THREE.DataTexture(data, N, N, THREE.RGBAFormat, THREE.UnsignedByteType);

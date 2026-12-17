@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1 (2026-12-17)
+
+- Replaced the web of foam around floating boxes with soft bubbles that follow the waterline on WebGL2 and WebGPU. The contact edge stays visible inside the interactive patch.
+- Box wakes follow motion relative to the current. The footprint follows the object's heading even when drifting sideways. Slow mooring swings produce faint, short rings and foam trails fade when travel stops.
+- Box sources using a custom pose can supply optional world height (`Pose.y`) for bobbing rings. Object sources sample it automatically.
+
 ## 0.3.0 (2026-12-17)
 
 - Added an opt-in ripple field for WebGL2 and native WebGPU (TSL compute) with whole-texel tracking, moving discs, splash impulses, shore and obstacle reflection, and a radial transition to far wakes. See [Interactive water](docs/interactive.md) for current limits.

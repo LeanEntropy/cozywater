@@ -9,6 +9,9 @@ export interface WakeSource {
   strength: number;
   /** m/s */
   speed: number;
+  /** Box orientation is independent of the direction of travel. */
+  yaw?: number;
+  waves?: readonly THREE.Vector4[];
   /** unit heading */
   dirX: number;
   dirZ: number;
@@ -101,7 +104,8 @@ export class WakeState {
     }
     this.inputs = {
       footprint: { value: footprint },
-      shape: { value: new Float32Array(MAX_FIELD_SOURCES) },
+      packets: { value: Array.from({ length: 2 * MAX_FIELD_SOURCES }, () => new THREE.Vector4()) },
+      shape: { value: Array.from({ length: MAX_FIELD_SOURCES }, () => new THREE.Vector3()) },
       splash: { value: this.splash },
       hullPose: { value: this.pose },
       uRect: { value: new THREE.Vector3(0, 0, sizeM) },
@@ -263,8 +267,19 @@ export class WakeState {
         src[i]?.set(0, 0, 0, 0);
         continue;
       }
+      for (let j = 0; j < 2; j++) {
+        const out = this.inputs.packets.value[2 * i + j],
+          wave = e.s.waves?.[j];
+        if (wave) out?.copy(wave);
+        else out?.set(0, 0, 0, 0);
+      }
       const shape = this.inputs.shape.value;
-      shape[i] = e.s.footprint === "texture" ? 1 : e.s.footprint === "circle" ? -1 : 0;
+      const { yaw, footprint } = e.s;
+      shape[i]?.set(
+        footprint === "texture" ? 1 : footprint === "circle" ? -1 : 0,
+        yaw === undefined ? e.s.dirX : Math.sin(yaw),
+        yaw === undefined ? e.s.dirZ : Math.cos(yaw),
+      );
       src[i]?.set(e.s.x, e.s.z, e.s.strength * e.w, e.s.speed);
       dir[i]?.set(e.s.dirX, e.s.dirZ, e.s.halfLength, e.s.halfWidth);
     }
