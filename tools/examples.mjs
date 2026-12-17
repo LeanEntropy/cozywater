@@ -1,9 +1,14 @@
-﻿import { resolve } from "node:path";
+import { resolve } from "node:path";
 import { build, createServer } from "vite";
 
-const input = ["", "pond-floating-box", "lake-shore-sdf", "river", "demos/wade"].map((name) =>
-  resolve("examples", name, "index.html"),
-);
+const input = [
+  "",
+  "pond-floating-box",
+  "lake-shore-sdf",
+  "river",
+  "demos/wade",
+  "lookdev-shallows",
+].map((name) => resolve("examples", name, "index.html"));
 const config = {
   root: resolve("examples"),
   base: "./",
