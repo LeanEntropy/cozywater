@@ -1,7 +1,7 @@
 <h1 align="center">🌊 Cozywater</h1>
 
 <p align="center">
-  Stylized, cozy water for <a href="https://threejs.org">three.js</a>.<br>
+  Stylized, cozy water for <a href="https://threejs.org">three.js</a>, on WebGL2 and WebGPU (TSL).<br>
   Waves that run up the beach, foam that breaks around rocks, soft reflections, wakes, floating objects and river currents.
 </p>
 
@@ -9,7 +9,7 @@
   <a href="https://github.com/LeanEntropy/cozywater/blob/main/LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue?style=flat-square"></a>
   <a href="https://threejs.org"><img alt="three.js r187+" src="https://img.shields.io/badge/three.js-r187%2B-000000?style=flat-square&logo=threedotjs&logoColor=white"></a>
   <img alt="WebGL2" src="https://img.shields.io/badge/WebGL2-ready-990000?style=flat-square&logo=webgl&logoColor=white">
-  <img alt="WebGPU supported in 0.2.0" src="https://img.shields.io/badge/WebGPU-0.2.0-blue?style=flat-square">
+  <img alt="WebGPU ready" src="https://img.shields.io/badge/WebGPU-ready-blue?style=flat-square">
   <a href="https://github.com/LeanEntropy/cozywater/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/LeanEntropy/cozywater/ci.yml?branch=main&style=flat-square&label=CI"></a>
   <a href="https://github.com/LeanEntropy/cozywater/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/LeanEntropy/cozywater?style=flat-square"></a>
 </p>
@@ -57,7 +57,7 @@
 - Follows your scene's sun, sky, fog, tone mapping and time of day automatically, or set it yourself with `water.setLighting()`.
 
 **🚣 Motion**
-- **Wakes** behind boats and boxes, with optional [interactive ripples](docs/interactive.md), splashes and bow waves on WebGL2 and WebGPU (0.3.0 preview).
+- **Wakes** behind boats and boxes, with optional [interactive ripples](docs/interactive.md), splashes and bow waves on WebGL2 and WebGPU.
 - **Buoyancy:** `Floater` tilts and bobs objects on the same swell the shader draws.
 - **Currents:** height and flow queries on the CPU, so a log drifts with the river you see.
 
@@ -134,7 +134,7 @@ const float = new Floater(water, { points: "quad", radius: 0.5, tilt: 1 });
 water.addWakeSource({ object: boat, footprint: "box", radius: 0.5, halfLength: 1 });
 ```
 
-Try the interactive patch in the 0.3.0 preview
+Add interactive ripples around the player (0.3.0)
 
 ```js
 if (water.enableInteractive({ size: 30, follow: () => boat.position })) {
@@ -153,7 +153,7 @@ Call `water.dispose()` when you tear the scene down.
 
 ### Using WebGPU
 
-In 0.2.0, use [the WebGPU entry](docs/webgpu-roadmap.md) with a native adapter. Keep the update loop above.
+Import from `cozywater/webgpu` (see [the WebGPU guide](docs/webgpu-roadmap.md)); it needs a native WebGPU adapter. Every demo has a button to switch between WebGL2 and WebGPU. Keep the update loop above.
 
 ```js
 import { WebGPURenderer } from "three/webgpu";
@@ -176,14 +176,14 @@ await water.ready;
 | [Presets and quality](docs/presets.md) | The four looks and the render tiers |
 | [API reference](docs/api/README.md) | `cozywater`, `cozywater/bake` and `cozywater/debug` |
 | [Adoption](docs/adoption.md) | How CozyRaft uses it, and how to verify a swap |
-| [WebGPU roadmap](docs/webgpu-roadmap.md) | The plan for the 0.2.0 backend |
+| [WebGPU guide](docs/webgpu-roadmap.md) | Using the WebGPU (TSL) backend |
 
 ## ✅ Compatibility
 
 | | |
 |:--|:--|
 | WebGL2 | ✅ Supported |
-| WebGPU | Supported in 0.2.0 via `cozywater/webgpu` |
+| WebGPU | ✅ Supported via `cozywater/webgpu` (native adapter) |
 | three.js | ✅ r187 to r199 |
 | Desktop browsers | ✅ Tested in Chrome and Edge. Other WebGL2 browsers should work but are untested |
 | Mobile | ⚠️ Untested. Use the `low` tier |
@@ -214,7 +214,7 @@ The full breakdown (surface, reflections, wake, draw calls, triangles, frame tim
 
 ## ⚠️ Known limitations
 
-- WebGL2 only for now. WebGPU arrives in 0.2.0.
+- WebGPU needs a native adapter; without one, use the WebGL2 entry.
 - The shore run-up is drawn in your terrain's shader. You connect it through the [shore guide](docs/shore.md), so custom terrain materials need the documented hook.
 - The benchmark runner is tuned for the reference GPU above.
 
@@ -227,8 +227,8 @@ The full breakdown (surface, reflections, wake, draw calls, triangles, frame tim
 - [x] Objects visible below the surface in clear water
 - [ ] npm release
 - [x] WebGPU backend with TSL (0.2.0)
-- [x] Interactive water near the player on WebGL2 and WebGPU (0.3.0 preview)
-- [ ] Live demo page
+- [x] Interactive water near the player on WebGL2 and WebGPU (0.3.0)
+- [x] Live demo page
 
 ## 🛠️ Development
 
