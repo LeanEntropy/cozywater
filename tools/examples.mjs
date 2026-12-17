@@ -3,6 +3,7 @@ import { build, createServer } from "vite";
 
 const input = [
   "",
+  "hello-water",
   "pond-floating-box",
   "lake-shore-sdf",
   "river",

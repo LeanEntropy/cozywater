@@ -99,6 +99,8 @@ npm install three cozywater   # once published
 
 ## 🚀 Quick start
 
+Explore [Hello Water](examples/hello-water/main.ts) for a runnable example with orbit controls and two lighting presets.
+
 ```js
 import { Water } from "cozywater";
 

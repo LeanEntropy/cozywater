@@ -68,15 +68,8 @@ function moveRaft(time: number) {
 moveRaft(0);
 duck.position.set(-2, 0.32, -0.24);
 const body = { position: () => duck.position, radius: 0.42, strength: 0.085 };
-const button = document.createElement("button"),
-  light = document.createElement("button");
-document.querySelector("aside")?.prepend(button, light);
-const golden = params.get("hour") === "17.5";
-light.textContent = golden ? "11:00" : "Golden hour";
-light.onclick = () => {
-  params.set("hour", golden ? "11" : "17.5");
-  location.search = params.toString();
-};
+const button = document.createElement("button");
+document.querySelector("aside")?.prepend(button);
 let active = false;
 function toggle(enabled: boolean, low: boolean) {
   if (!enabled) water.disableInteractive();

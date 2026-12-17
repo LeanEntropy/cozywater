@@ -1,4 +1,4 @@
-﻿body {
+body {
   margin: 0;
   background: #103443;
   font: 500 14px system-ui;
@@ -35,7 +35,8 @@ aside {
   align-items: center;
   padding: 5px;
   gap: 4px;
-  border-radius: 32px;
+  flex-wrap: wrap;
+  border-radius: 20px;
   border: 1px solid #ffffff38;
   background: #0b263ade;
   pointer-events: auto;
@@ -100,10 +101,14 @@ body:after {
     flex-direction: column;
     align-items: start;
   }
+  nav,
+  aside {
+    font-size: 12px;
+  }
   a,
   button,
   select {
-    padding: 7px 12px;
+    padding: 7px 9px;
   }
   section {
     font-size: 12px;
@@ -113,10 +118,6 @@ body.clean:after,
 body.clean header,
 body.clean footer {
   display: none;
-}
-.wade aside {
-  flex-wrap: wrap;
-  border-radius: 20px;
 }
 .wade button[aria-pressed="true"] {
   background: #ffedbb;
