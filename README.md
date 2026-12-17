@@ -25,7 +25,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/media/island.mp4"><img src="docs/media/hero.gif" alt="A wooden crate drifts past three posts toward a sandy island. Waves run up the beach and foam rings form around the rocks." width="100%"></a>
+  <a href="https://leanentropy.github.io/cozywater/island/"><img src="docs/media/hero.gif" alt="A moored raft rocks beside the pines as waves slide over the beach." width="100%"></a>
 </p>
 
 <p align="center"><sub>Cozywater is developed by <b>Ohad Barzilay (Civax)</b>.<br>
@@ -65,6 +65,14 @@
 - Low, Medium and High quality tiers, switchable at runtime.
 - Shoreline distance fields are built in a worker, so loading doesn't stall.
 - ES modules with TypeScript declarations. One peer dependency: `three`.
+
+## Demos
+
+[Open the gallery](https://leanentropy.github.io/cozywater/) or pick a scene to try it in WebGL2 or WebGPU.
+
+| [![Pine Island](docs/media/demo-island.jpg)<br>Pine Island](https://leanentropy.github.io/cozywater/island/) | [![Duckling Cove](docs/media/demo-wade.jpg)<br>Duckling Cove](https://leanentropy.github.io/cozywater/demos/wade/) | [![Hello Water](docs/media/demo-hello-water.jpg)<br>Hello Water](https://leanentropy.github.io/cozywater/hello-water/) |
+|:---:|:---:|:---:|
+| [![The floating box](docs/media/demo-pond-floating-box.jpg)<br>The floating box](https://leanentropy.github.io/cozywater/pond-floating-box/) | [![Island shallows](docs/media/demo-lake-shore-sdf.jpg)<br>Island shallows](https://leanentropy.github.io/cozywater/lake-shore-sdf/) | [![Following the current](docs/media/demo-river.jpg)<br>Following the current](https://leanentropy.github.io/cozywater/river/) |
 
 ## 📸 Examples
 

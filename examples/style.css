@@ -56,6 +56,10 @@ select {
 select {
   color-scheme: dark;
 }
+strong a {
+  pointer-events: auto;
+  padding: 0;
+}
 a:hover,
 button:hover,
 select:hover {

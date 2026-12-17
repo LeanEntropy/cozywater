@@ -28,7 +28,7 @@ function valley(x: number, z: number) {
 const { scene, water, start } = await stage(
   "river",
   "Following the current",
-  "The log drifts with the sampled flow. Drag to orbit.",
+  "Drag to orbit · Follow the log around the bend",
   [3, 7, 10],
   [-1.7, 0, 0],
   { source: { heightmap: valley }, flow },

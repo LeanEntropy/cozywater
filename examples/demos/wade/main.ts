@@ -11,8 +11,8 @@ const { params, scene, water, start, controls, camera, canvas, tier, onTier } = 
   "lake",
   "Duckling Cove",
   "WASD or arrows to wade · Click to splash · Drag to orbit",
-  [0, 6.2, 10.2],
-  [0, 0, 2.8],
+  [0, 7.6, 12.3],
+  [0, 0, 3.55],
   {
     source: { heightmap: cove },
     ramp: { sheet: "#bfe8c9", shallow: "#39a89c", deep: "#164977", shelf: 2.4 },

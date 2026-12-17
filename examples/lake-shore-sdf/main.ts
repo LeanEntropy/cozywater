@@ -12,8 +12,8 @@ const { scene, water, start } = await stage(
   "lake",
   "Island shallows",
   "Watch the foam retreat and the wet sand dry. Drag to orbit.",
-  [3.2, 5.7, 8.5],
-  [0.2, 0, 1.25],
+  [4, 7, 10.5],
+  [0.2, 0, 1.6],
   {
     source: { heightmap: island },
     ramp: { sheet: "#96dacf", shallow: "#39aaad", deep: "#144d73", shelf: 2.5 },

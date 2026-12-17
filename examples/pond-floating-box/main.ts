@@ -4,7 +4,7 @@ import { stage } from "../stage";
 const { water, scene, start } = await stage(
   "pond",
   "The floating box",
-  "Four buoyancy probes follow the swell. Drag to orbit.",
+  "Drag to orbit · Zoom in to see each corner ride the swell",
   [1, 3.6, 7],
   [0, 0, 0],
 );
