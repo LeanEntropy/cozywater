@@ -8,6 +8,7 @@ import type { MapRect } from "./waterMap.js";
 export class WaterQueries {
   private bodies: WaterBody[] = [];
   private distance: ((x: number, z: number) => number) | undefined;
+  /** @hidden Internal sample cache owned by the active solver. */
   ripples: import("./rippleSamples.js").RippleSamples | undefined;
   time = 0;
   private readonly base: Omit<WaterBody, "depthAt" | "flowAt">;

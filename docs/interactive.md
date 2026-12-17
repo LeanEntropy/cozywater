@@ -57,4 +57,25 @@ Earlier baseline with buoyancy off
 
 With buoyancy enabled both probes rose 0.2207 m after a 0.24 m splash. Medium WebGL2 frame p50/p95 was 17.6/18.3 ms. The WebGL2 query around the solver and copy submission measured 0.126/3.389 ms, with large outliers. WebGPU frame p50/p95 was 17.6/18.4 ms and compute alone measured 0.131/0.131 ms. The compute timestamp excludes the transfer. Leave buoyancy off when budgeting for the base solver.
 
-In this scene both backends reproduced their own pre-interaction image after disabling the patch. Both measured a 1.67 cm upstream height difference with the post enabled. Game integration and the total cost including surface sampling remain to be measured.
+In this scene both backends reproduced their own pre-interaction image after disabling the patch. Both measured a 1.67 cm upstream height difference with the post enabled. Game integration remains to be measured.
+
+## Duckling Cove GPU cost
+
+Run `node tools/wade.mjs <output-directory> --bench` after building. Each row compares separate ten-second runs with a moving raft, stationary duck, shore and post obstacles, planar reflections, and far wake. Buoyancy readback was disabled. Low uses a manual 128 by 128 override for the on column. Chrome ran in a 1920 by 1080 window on an NVIDIA T1200 Laptop GPU.
+
+| Backend | Tier and render size | Water off p50/p95 ms | Water on p50/p95 ms | Solver on p50/p95 ms | Frame p95 off/on ms |
+| --- | --- | --- | --- | --- | --- |
+| WebGL2 | Low 1180x575 | 2.678/4.418 | 3.749/6.138 | 0.094/0.979 | 18.4/18.4 |
+| WebGL2 | Medium 1789x873 | 2.062/4.396 | 2.311/6.231 | 0.041/0.752 | 18.4/18.4 |
+| WebGL2 | High 2380x1161 | 3.829/4.868 | 3.885/5.848 | 0.079/0.848 | 18.4/18.4 |
+| WebGPU | Low 1180x575 | 1.638/2.228 | 1.245/2.294 | 0.000/0.066 | 18.5/18.4 |
+| WebGPU | Medium 1789x873 | 1.901/3.080 | 2.163/3.146 | 0.000/0.066 | 18.4/18.4 |
+| WebGPU | High 2380x1161 | 2.556/2.687 | 2.359/2.621 | 0.000/0.066 | 18.5/18.4 |
+
+Off/on refers to the interactive patch. Each water total sums reflection, wake, solver and surface within each frame before taking percentiles. WebGL2 uses EXT_disjoint_timer_query_webgl2 including the opaque blit. WebGPU uses timestamp-query around render and compute passes, excluding copies between passes. Compute timestamps are quantized in roughly 0.066 ms increments. A zero median can hide short dispatches.
+
+Repeating Medium in reverse order gave WebGL2 off/on medians of 2.340/2.299 ms and p95 of 4.482/6.304 ms. WebGPU gave 1.704/1.835 ms and 2.359/3.146 ms respectively. Differences between runs include clock and scheduling variation. Negative deltas do not imply a speedup. The WebGL2 sum showed a repeatable p95 increase of about 1.8 ms despite similar frame pacing.
+
+For a separate Medium WebGL2 control, add `--whole` to the benchmark command and use a fresh output directory. One GPU timer around the entire frame measured 3.056/6.839 ms p50/p95 off and 3.146/7.019 ms on. The +0.180 ms whole-frame p95 difference was much smaller than the difference with separate pass timers. The game needs its own measurement.
+
+At fixed poses in pond, lake shore and river at 11:00 and 17:30 with interaction disabled, all six WebGL2 canvas PNGs matched the 0.2.0 baseline (823e096) byte for byte. All six WebGPU page screenshots matched too. Two WebGL2 page screenshots differed by one channel level on up to 197 pixels after compositing.

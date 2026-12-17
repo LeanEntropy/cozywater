@@ -165,6 +165,10 @@
 
 `void`
 
+##### contacts.obstacles
+
+> **obstacles**: `ReadonlySet`\<\{ `radius`: `number`; `x`: `number`; `z`: `number`; \}\>
+
 ##### contacts.setFoam
 
 > **setFoam**: (`r`, `s`) => `void`

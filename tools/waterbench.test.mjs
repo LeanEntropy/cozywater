@@ -68,10 +68,12 @@ test("sum per frame before taking percentiles and reject disjoint runs", async (
   vi.stubGlobal("window", { demo: { probe, renderer, water } });
   vi.stubGlobal("document", { hasFocus: () => true });
   function run() {
-    times.push(8, 1, 1, 1, 8, 1, 1, 1, 8);
+    if (water.field) times.push(2, 8, 1, 1, 2, 1, 8, 1, 2, 1, 1, 8);
+    else times.push(8, 1, 1, 1, 8, 1, 1, 1, 8);
     const result = waterPasses();
     for (const t of [0, 5000, 10000]) {
       probe.before(t);
+      water.field?.update();
       reflection.render();
       field.render();
       mesh.onBeforeRender();
@@ -90,6 +92,11 @@ test("sum per frame before taking percentiles and reject disjoint runs", async (
   assert.equal(result.calls, 3);
   assert.equal(result.triangles, 6);
   assert.equal(result.shore, null);
+  water.field = { update: draw };
+  const interactive = await run();
+  assert.equal(interactive.total.median, 12);
+  assert.equal(interactive.solver.median, 2);
+  assert.equal(water.field.update, draw);
   invalid = true;
   await assert.rejects(run(), /disjoint/);
 });
@@ -153,6 +160,9 @@ test("WebGPU timestamps skip unsupported devices and separate water from opaque 
       assert.equal(w.endOfPassWriteIndex, w.beginningOfPassWriteIndex + 1);
       return {};
     }
+    beginComputePass(d) {
+      return beginRenderPass.call(this, d);
+    }
     resolveQuerySet() {}
     copyBufferToBuffer() {}
     finish() {}
@@ -167,10 +177,23 @@ test("WebGPU timestamps skip unsupported devices and separate water from opaque 
       destroy,
       mapAsync: async () => {},
       getMappedRange: () =>
-        new BigUint64Array([0n, 1000000n, 0n, 2000000n, 0n, 9000000n, 0n, 3000000n]).buffer,
+        new BigUint64Array([
+          0n,
+          1000000n,
+          0n,
+          2000000n,
+          0n,
+          9000000n,
+          0n,
+          3000000n,
+          0n,
+          500000n,
+          0n,
+          250000n,
+        ]).buffer,
     }),
   });
-  const { beginRenderPass } = Encoder.prototype;
+  const { beginRenderPass, beginComputePass } = Encoder.prototype;
   const { draw } = backend;
   for (const hidden of [false, true]) {
     document.hidden = hidden;
@@ -183,6 +206,8 @@ test("WebGPU timestamps skip unsupported devices and separate water from opaque 
         currentPass = new Encoder().beginRenderPass({});
         backend.draw({ object: name === "surface" ? mesh : {} }, info);
       }
+      new Encoder().beginComputePass();
+      new Encoder().beginComputePass();
       probe.after();
     }
     if (hidden) await assert.rejects(run, /Invalid WebGPU/);
@@ -193,8 +218,10 @@ test("WebGPU timestamps skip unsupported devices and separate water from opaque 
       assert.equal(result.wake.median, 1);
       assert.equal(result.mirror.median, 2);
       assert.equal(result.surface.median, 3);
-      assert.equal(result.total.p95, 6);
+      assert.equal(result.solver.median, 0.75);
+      assert.equal(result.total.p95, 6.75);
     }
+    assert.equal(Encoder.prototype.beginComputePass, beginComputePass);
     assert.equal(backend.draw, draw);
     assert.equal(Encoder.prototype.beginRenderPass, beginRenderPass);
     assert.deepEqual(probe, {});

@@ -17,7 +17,9 @@
 
 ## Interfaces
 
+- [Disturber](interfaces/Disturber.md)
 - [FloatOptions](interfaces/FloatOptions.md)
+- [InteractiveOptions](interfaces/InteractiveOptions.md)
 - [MapRect](interfaces/MapRect.md)
 - [Pose](interfaces/Pose.md)
 - [QualitySettings](interfaces/QualitySettings.md)
@@ -27,6 +29,7 @@
 - [WaterEnv](interfaces/WaterEnv.md)
 - [WaterLook](interfaces/WaterLook.md)
 - [WaterOptions](interfaces/WaterOptions.md)
+- [WaterPoint](interfaces/WaterPoint.md)
 - [WaterSample](interfaces/WaterSample.md)
 - [Wave](interfaces/Wave.md)
 

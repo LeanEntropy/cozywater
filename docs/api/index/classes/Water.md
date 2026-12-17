@@ -184,6 +184,34 @@
 
 ***
 
+### addDisturber()
+
+> **addDisturber**(`body`): `object`
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `body` | [`Disturber`](../interfaces/Disturber.md) |
+
+#### Returns
+
+`object`
+
+##### remove
+
+> **remove**: () => `boolean`
+
+###### Returns
+
+`boolean`
+
+#### Implementation of
+
+`WaterBackend.addDisturber`
+
+***
+
 ### applySwash()
 
 > **applySwash**(`material`): `void`
@@ -295,6 +323,20 @@
 
 ***
 
+### disableInteractive()
+
+> **disableInteractive**(): `void`
+
+#### Returns
+
+`void`
+
+#### Implementation of
+
+`WaterBackend.disableInteractive`
+
+***
+
 ### dispose()
 
 > **dispose**(): `void`
@@ -310,6 +352,29 @@
 #### Overrides
 
 [`WaterRenderer`](WaterRenderer.md).[`dispose`](WaterRenderer.md#dispose)
+
+***
+
+### enableInteractive()
+
+> **enableInteractive**(`options`): `boolean`
+
+Replacing the patch clears moving bodies and pending splashes.
+Returns false when disabled by the Low tier default.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `options` | [`InteractiveOptions`](../interfaces/InteractiveOptions.md) |
+
+#### Returns
+
+`boolean`
+
+#### Implementation of
+
+`WaterBackend.enableInteractive`
 
 ***
 
@@ -383,6 +448,26 @@
 #### Inherited from
 
 [`WaterRenderer`](WaterRenderer.md).[`normalAt`](WaterRenderer.md#normalat)
+
+***
+
+### removeDisturber()
+
+> **removeDisturber**(`body`): `boolean`
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `body` | [`Disturber`](../interfaces/Disturber.md) |
+
+#### Returns
+
+`boolean`
+
+#### Implementation of
+
+`WaterBackend.removeDisturber`
 
 ***
 
@@ -574,6 +659,28 @@ Existing water remains visible while the replacement field bakes.
 #### Overrides
 
 [`WaterRenderer`](WaterRenderer.md).[`shoreDistanceAt`](WaterRenderer.md#shoredistanceat)
+
+***
+
+### splash()
+
+> **splash**(`pos`, `strength`, `radius`): `boolean`
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `pos` | [`WaterPoint`](../interfaces/WaterPoint.md) |
+| `strength` | `number` |
+| `radius` | `number` |
+
+#### Returns
+
+`boolean`
+
+#### Implementation of
+
+`WaterBackend.splash`
 
 ***
 

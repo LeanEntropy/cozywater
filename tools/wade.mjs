@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
-
 import { preview } from "vite";
+import { gpuPasses, measure, waterPasses } from "./waterbench.mjs";
 
 const out = resolve(process.argv[2] ?? "examples/dist/wade-test");
 mkdirSync(out, { recursive: true });
@@ -59,7 +59,62 @@ try {
     await page.screenshot({ path: join(out, `${name}.png`) });
   }
   const report = {};
-  for (const renderer of ["webgl2", "webgpu"]) {
+  const whole = process.argv.includes("--whole");
+  for (const renderer of whole ? ["webgl2"] : ["webgl2", "webgpu"]) {
+    if (whole || process.argv.includes("--bench")) {
+      for (const tier of whole ? ["medium"] : ["medium", "low", "high"])
+        for (const patch of ["off", "on"]) {
+          const key = [renderer, tier, patch].join("-");
+          await open(renderer, `&tier=${tier}&patch=${patch}`);
+          await page.waitForTimeout(1800);
+          const state = await page.evaluate(() => {
+            const { renderer } = demo;
+            const frames = [];
+            let last,
+              calls = 0,
+              triangles = 0;
+            window.finishFrames = () => {
+              delete window.recording;
+              frames.sort((a, b) => a - b);
+              return {
+                calls,
+                triangles,
+                ms: [0.5, 0.95, 0.99, 1].map((p) => frames[Math.ceil(frames.length * p) - 1]),
+              };
+            };
+            // Observe the same RAF timestamps without replacing the pass hooks.
+            window.recording = true;
+            requestAnimationFrame(function record(t) {
+              if (!window.recording) return;
+              if (last) frames.push(t - last);
+              last = t;
+              const r = renderer.info.render;
+              calls = Math.max(calls, r.drawCalls ?? r.calls);
+              triangles = Math.max(triangles, r.triangles);
+              requestAnimationFrame(record);
+            });
+            return {
+              outer: [outerWidth, outerHeight],
+              vendor: renderer.backend?.device.adapterInfo.vendor,
+              size: [renderer.domElement.width, renderer.domElement.height],
+              active: document.querySelector("[aria-pressed]").getAttribute("aria-pressed"),
+            };
+          });
+          assert.equal(state.active, String(patch === "on"));
+          assert.deepEqual(state.outer, [1920, 1080]);
+          if (renderer === "webgpu") assert.match(state.vendor, /nvidia/i);
+          const passes = await page.evaluate(
+            whole ? measure : renderer === "webgpu" ? gpuPasses : waterPasses,
+          );
+          assert(passes);
+          const frames = await page.evaluate(() => window.finishFrames());
+          report[key] = { state, passes, frames };
+          console.log(key, passes.total ?? passes.gpu, passes.solver ?? "", frames);
+          writeFileSync(join(out, "bench.json"), JSON.stringify(report, null, 2));
+          await shot(key);
+        }
+      continue;
+    }
     await open(renderer);
     await shot(renderer);
     if (process.argv.includes("--quick")) continue;

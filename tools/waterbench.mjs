@@ -10,7 +10,9 @@ export function waterPasses() {
   const mesh = water.mesh;
   const mirror = water.reflection;
   const field = water.options.sources.field;
+  const patch = water.field;
   const previous = {
+    update: patch?.update,
     mirror: mirror.render,
     wake: field.render,
     before: mesh.onBeforeRender,
@@ -46,6 +48,7 @@ export function waterPasses() {
       }
     };
   }
+  if (patch) patch.update = wrap("solver", previous.update);
   mirror.render = wrap("mirror", previous.mirror);
   field.render = wrap("wake", previous.wake);
   // Includes the opaque colour and depth blit and the inline shore fragment code.
@@ -58,6 +61,7 @@ export function waterPasses() {
     if (active) end();
   };
   function restore() {
+    if (patch) patch.update = previous.update;
     mirror.render = previous.mirror;
     field.render = previous.wake;
     mesh.onBeforeRender = previous.before;
@@ -80,12 +84,12 @@ export function waterPasses() {
         if (
           invalid ||
           pending.length ||
-          rows.some((r) => !Number.isFinite(r.surface + r.mirror + r.wake))
+          rows.some((r) => !Number.isFinite(r.surface + r.mirror + r.wake + r.solver))
         )
           return reject(Error("Incomplete or disjoint pass timing"));
         const summary = (pass) => {
           const times = rows
-            .map((r) => (pass === "total" ? r.surface + r.mirror + r.wake : r[pass]))
+            .map((r) => (pass === "total" ? r.surface + r.mirror + r.wake + r.solver : r[pass]))
             .sort((a, b) => a - b);
           return {
             median: times[Math.ceil(0.5 * times.length) - 1],
@@ -97,6 +101,7 @@ export function waterPasses() {
           samples: rows.length,
           calls: Math.max(...rows.map((r) => r.calls)),
           triangles: Math.max(...rows.map((r) => r.triangles)),
+          solver: summary("solver"),
           mirror: summary("mirror"),
           wake: summary("wake"),
           surface: summary("surface"),
@@ -107,7 +112,7 @@ export function waterPasses() {
       }
       start ??= now;
       last = now;
-      active = { calls: 0, triangles: 0 };
+      active = { solver: 0, calls: 0, triangles: 0 };
       rows.push(active);
     };
     probe.after = () => {
@@ -251,7 +256,7 @@ export async function gpuPasses() {
   const { device, draw } = backend;
   if (!device.features.has("timestamp-query")) return null;
   const proto = GPUCommandEncoder.prototype;
-  const { beginRenderPass } = proto;
+  const { beginRenderPass, beginComputePass } = proto;
   const count = 128;
   const querySet = device.createQuerySet({ type: "timestamp", count });
   const resolve = device.createBuffer({
@@ -284,6 +289,21 @@ export async function gpuPasses() {
     active.passes.push(tag);
     return pass;
   };
+  // Duckling Cove only dispatches compute for the ripple solver.
+  if (beginComputePass)
+    proto.beginComputePass = function (descriptor = {}) {
+      if (!active) return beginComputePass.call(this, descriptor);
+      const i = active.passes.length * 2;
+      if (i >= count || descriptor.timestampWrites) {
+        invalid = true;
+        return beginComputePass.call(this, descriptor);
+      }
+      active.passes.push({ kind: "solver" });
+      return beginComputePass.call(this, {
+        ...descriptor,
+        timestampWrites: { querySet, beginningOfPassWriteIndex: i, endOfPassWriteIndex: i + 1 },
+      });
+    };
   backend.draw = function (object, info) {
     const tag = tags.get(this.get(object.context).currentPass);
     if (tag && object.object === water.mesh) tag.kind = "surface";
@@ -314,7 +334,7 @@ export async function gpuPasses() {
         if (ns < 0n) throw Error("Reversed timestamp");
         row[kind] = (row[kind] ?? 0) + Number(ns) / 1e6;
       }
-      row.total = row.surface + row.mirror + row.wake;
+      row.total = row.solver + row.surface + row.mirror + row.wake;
       if (!Number.isFinite(row.total)) throw Error("Incomplete WebGPU timestamps");
     } finally {
       read.destroy();
@@ -326,7 +346,7 @@ export async function gpuPasses() {
         if (!document.hasFocus() || document.hidden) invalid = true;
         first ??= now;
         last = now;
-        active = { passes: [], calls: 0, triangles: 0 };
+        active = { solver: 0, passes: [], calls: 0, triangles: 0 };
         rows.push(active);
       };
       probe.after = () => {
@@ -357,6 +377,7 @@ export async function gpuPasses() {
       samples: rows.length,
       calls: Math.max(...rows.map((row) => row.calls)),
       triangles: Math.max(...rows.map((row) => row.triangles)),
+      solver: summary("solver"),
       mirror: summary("mirror"),
       wake: summary("wake"),
       surface: summary("surface"),
@@ -368,6 +389,7 @@ export async function gpuPasses() {
     delete probe.after;
     backend.draw = draw;
     proto.beginRenderPass = beginRenderPass;
+    if (beginComputePass) proto.beginComputePass = beginComputePass;
     resolve.destroy();
     querySet.destroy();
   }
