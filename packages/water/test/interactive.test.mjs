@@ -122,3 +122,57 @@ test("WebGPU ping-pong uses one dispatch per tick and releases both passes and t
   field.dispose();
   assert.equal(disposed, 4);
 });
+
+test("buoyancy is opt-in, single-flight and anchored to captured texel centres", async () => {
+  const follow = () => ({ x: 0, z: 0 });
+  assert.equal(new PatchInputs({ follow }, "medium").samples, undefined);
+  const samples = new PatchInputs({ follow, buoyancy: true, size: 192 }, "medium").samples;
+  const data = new Uint16Array(16 * 16 * 4);
+  data[4 * (8 * 16 + 7)] = 0x3400; // 0.25 at (-0.5, +0.5)
+  samples.tick(0, 0);
+  let release;
+  const pending = samples.request((offset) => {
+    assert.equal(offset, 88);
+    return new Promise((resolve) => {
+      release = resolve;
+    });
+  });
+  samples.tick(2, -1);
+  let duplicate = false;
+  await samples.request(() => {
+    duplicate = true;
+  });
+  assert.equal(duplicate, false);
+  assert.equal(samples.height(0, 0), 0);
+  release(data);
+  await pending;
+  assert.equal(samples.height(-0.5, 0.5), 0.25);
+  assert.equal(samples.height(0, 0), 0.0625);
+  assert.equal(samples.height(2, -1), 0);
+  for (let i = 0; i < 5; i++) samples.tick(2, -1);
+  assert.equal(samples.height(-0.5, 0.5), 0);
+});
+
+test("late, failed and disposed reads cannot revive ripple heights", async () => {
+  const samples = new PatchInputs({ follow: () => ({ x: 0, z: 0 }), buoyancy: true }, "medium")
+    .samples;
+  const grid = new Uint16Array(16 * 16 * 4).fill(0x3400);
+  samples.tick(0, 0);
+  const stale = samples.request(async () => grid);
+  for (let i = 0; i < 6; i++) samples.tick(0, 0);
+  await stale;
+  assert.equal(samples.height(0, 0), 0);
+  await samples.request(async () => grid);
+  assert.equal(samples.height(0, 0), 0.25);
+  assert.equal(samples.height(2, 0), 0);
+  samples.tick(0, 0);
+  await samples.request(async () => {
+    throw Error("lost");
+  });
+  assert.equal(samples.height(0, 0), 0);
+  samples.tick(0, 0);
+  const pending = samples.request(async () => grid);
+  samples.dispose();
+  await pending;
+  assert.equal(samples.height(0, 0), 0);
+});

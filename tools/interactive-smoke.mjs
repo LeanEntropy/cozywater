@@ -61,7 +61,7 @@ try {
   assert.match(gpu, /NVIDIA.*T1200/i);
   const report = await page.evaluate(async (compute) => {
     const T = await import("three");
-    const { Water } = await import(compute ? "/webgpu.js" : "/index.js");
+    const { Water, Floater } = await import(compute ? "/webgpu.js" : "/index.js");
     const renderer = compute
       ? new (await import("three/webgpu")).WebGPURenderer()
       : new T.WebGLRenderer({ preserveDrawingBuffer: true });
@@ -209,6 +209,34 @@ try {
       }
     if (scrollError > 0.0001) throw Error("Scroll drift " + scrollError);
 
+    // Compare a live CPU probe with the four central half-float texels.
+    water.enableInteractive({ follow: () => p, buoyancy: true });
+    water.splash(p, 0.24, 0.55);
+    water.update(tick);
+    const floater = new Floater(water, { radius: 0.04, tilt: 1, ease: 1 });
+    const analytic = water.heightAt(p.x, p.z);
+    floater.update(p, 0);
+    const before = floater.y;
+    await read(water.field);
+    let expected = 0;
+    for (const i of [n / 2 - 1, n / 2])
+      for (const j of [n / 2 - 1, n / 2])
+        expected += T.DataUtils.fromHalfFloat(samples[(j * n + i) * 4]) / 4;
+    for (let i = 0; i < 60 && water.heightAt(p.x, p.z) === analytic; i++)
+      await new Promise(requestAnimationFrame);
+    const lift = water.heightAt(p.x, p.z) - analytic;
+    floater.update(p, 0);
+    const bob = floater.y - before;
+    if (!(expected > 0.1 && Math.abs(lift - expected) < 0.0001 && bob > 0.1))
+      throw Error(JSON.stringify({ expected, lift, bob }));
+    water.update(tick);
+    water.disableInteractive();
+    const disabled = water.heightAt(p.x, p.z);
+    await new Promise(requestAnimationFrame);
+    if (water.heightAt(p.x, p.z) !== disabled || water.queries.ripples)
+      throw Error("Late read survived disable");
+    water.enableInteractive({ follow: () => p, buoyancy: true });
+
     // Windowed frame pacing and isolated solver cost. The surface draw
     // contributes to frame time but is outside the solver query.
     const gl = compute ? null : renderer.getContext();
@@ -278,6 +306,7 @@ try {
       adapter,
       baseline,
       frames,
+      buoyancy: { expected, lift, bob },
       reflected,
       scrollError,
       timing,

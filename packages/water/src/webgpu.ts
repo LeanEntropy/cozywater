@@ -121,6 +121,7 @@ export class Water extends QuerySurface implements WaterBackend {
     const field = new InteractiveField(inputs, this.simulation.bounds, this.shore);
     this.field?.dispose();
     this.field = field;
+    this.queries.ripples = inputs.samples;
     this.nodes.setPatch(field);
     return true;
   }
@@ -128,6 +129,7 @@ export class Water extends QuerySurface implements WaterBackend {
     if (!this.field) return;
     this.field.dispose();
     this.field = undefined;
+    this.queries.ripples = undefined;
     this.nodes.setPatch();
   }
   addDisturber(body: Disturber) {
@@ -194,6 +196,7 @@ export class Water extends QuerySurface implements WaterBackend {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    this.queries.ripples = undefined;
     this.field?.dispose();
     this.mesh.removeFromParent();
     this.mesh.geometry.dispose();

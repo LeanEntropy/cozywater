@@ -1,4 +1,5 @@
 import type { Tier } from "./presets.js";
+import { RippleSamples } from "./rippleSamples.js";
 
 export interface WaterPoint {
   x: number;
@@ -11,6 +12,8 @@ export interface InteractiveOptions {
   size?: number;
   /** Even grid width in texels. Overrides the tier default. */
   resolution?: number;
+  /** Asynchronously include nearby ripple heights in CPU probes. Default false. */
+  buoyancy?: boolean;
 }
 export interface Disturber {
   position: () => WaterPoint;
@@ -81,6 +84,7 @@ export interface PatchStep {
 /** Backend-independent fixed clock, integer scrolling and input sampling.
  * Buffers are borrowed for the duration of each synchronous dispatch. */
 export class PatchInputs {
+  readonly samples?: RippleSamples;
   private readonly bodies = new Map<Disturber, WaterPoint>();
 
   private readonly pulses: ObstacleWithStrength[] = [];
@@ -97,6 +101,8 @@ export class PatchInputs {
     private readonly solids: Iterable<Obstacle> = [],
   ) {
     this.grid = patchSettings(options, tier);
+    if (options.buoyancy && this.grid.resolution)
+      this.samples = new RippleSamples(this.grid.cell, this.grid.resolution);
   }
   addDisturber(body: Disturber) {
     disc(body.radius, body.strength);
@@ -165,6 +171,7 @@ export class PatchInputs {
         obstacles: this.obstacles,
         solids: n,
       });
+      this.samples?.tick(ix * cell, iz * cell);
       this.pulses.length = 0;
       this.started = true;
       this.ix = ix;

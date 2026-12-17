@@ -8,6 +8,7 @@ import type { MapRect } from "./waterMap.js";
 export class WaterQueries {
   private bodies: WaterBody[] = [];
   private distance: ((x: number, z: number) => number) | undefined;
+  ripples: import("./rippleSamples.js").RippleSamples | undefined;
   time = 0;
   private readonly base: Omit<WaterBody, "depthAt" | "flowAt">;
   constructor(
@@ -54,7 +55,9 @@ export class WaterQueries {
     };
   }
   sample(x: number, z: number, t = this.time) {
-    return waterAt(this.bodies, x, z, t);
+    const sample = waterAt(this.bodies, x, z, t);
+    if (this.ripples && sample.body && t === this.time) sample.height += this.ripples.height(x, z);
+    return sample;
   }
   heightAt(x: number, z: number) {
     return this.sample(x, z).height;

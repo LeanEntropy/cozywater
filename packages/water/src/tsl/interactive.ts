@@ -25,7 +25,12 @@ import {
   type WebGPURenderer,
 } from "three/webgpu";
 import { capacity, type PatchInputs } from "../core/interactive.js";
+import { width } from "../core/rippleSamples.js";
 import type { MapRect } from "../core/waterMap.js";
+
+// DOM typings expose GPUDevice before the WebGPU flag globals.
+declare const GPUBufferUsage: { readonly COPY_DST: number; readonly MAP_READ: number };
+declare const GPUMapMode: { readonly READ: number };
 
 // One invocation per texel. RG holds height and per-tick velocity (2 marks
 // a solid), BA holds the last centred gradient, as in the WebGL2 pass.
@@ -146,8 +151,42 @@ export class InteractiveField {
       this.surface.value = this.read;
       this.rect.value.set(s.x, s.z, 1 / this.inputs.grid.size);
     });
+    void this.inputs.samples?.request(async (offset) => {
+      // StorageTexture has no RenderTarget wrapper. Copy its centre directly
+      // into a mapped staging buffer with WebGPU's 256-byte row alignment.
+      const backend = renderer.backend as unknown as {
+        device: GPUDevice;
+        get(texture: StorageTexture): { texture: GPUTexture };
+      };
+      const device = backend.device;
+      const pitch = 256;
+      const buffer = device.createBuffer({
+        size: pitch * width,
+        usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+      });
+      try {
+        const encoder = device.createCommandEncoder();
+        encoder.copyTextureToBuffer(
+          { texture: backend.get(this.read).texture, origin: [offset, offset] },
+          { buffer, bytesPerRow: pitch },
+          [width, width],
+        );
+        device.queue.submit([encoder.finish()]);
+        await buffer.mapAsync(GPUMapMode.READ);
+        const mapped = new Uint16Array(buffer.getMappedRange());
+        const data = new Uint16Array(width * width * 4);
+        for (let i = 0; i < width; i++) {
+          const start = (i * pitch) / 2;
+          data.set(mapped.subarray(start, start + width * 4), i * width * 4);
+        }
+        return data;
+      } finally {
+        buffer.destroy();
+      }
+    });
   }
   dispose() {
+    this.inputs.samples?.dispose();
     for (const pass of this.passes) pass.dispose();
     for (const field of this.fields) field.dispose();
   }

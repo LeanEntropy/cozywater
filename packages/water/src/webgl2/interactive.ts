@@ -1,5 +1,6 @@
 import * as T from "three";
 import { capacity, type PatchInputs, type PatchStep } from "../core/interactive.js";
+import { width } from "../core/rippleSamples.js";
 import type { MapRect } from "../core/waterMap.js";
 
 // RG = displacement and velocity per tick, BA = gradient for the surface.
@@ -109,9 +110,52 @@ export class InteractiveField {
     try {
       renderer.xr.enabled = false;
       this.inputs.advance(dt, (s) => this.draw(renderer, s));
+      // A sub-tick update may collect a skipped transfer without drawing.
+      // Let presentation submit the copy instead of flushing mid-frame.
+      void this.inputs.samples?.request((offset) => {
+        renderer.setRenderTarget(this.read);
+        return this.readCentre(renderer.getContext() as WebGL2RenderingContext, offset);
+      });
     } finally {
       renderer.setRenderTarget(target, face, mip);
       renderer.xr.enabled = xr;
+    }
+  }
+  private cancelRead?: () => void;
+  private async readCentre(gl: WebGL2RenderingContext, offset: number) {
+    const data = new Uint16Array(width * width * 4);
+    const buffer = gl.createBuffer();
+    if (!buffer) throw Error("No pixel buffer");
+    let fence: WebGLSync | null = null;
+    try {
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
+      gl.bufferData(gl.PIXEL_PACK_BUFFER, data.byteLength, gl.STREAM_READ);
+      gl.readPixels(offset, offset, width, width, gl.RGBA, gl.HALF_FLOAT, 0);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      if (!fence) throw Error("No read fence");
+      const sync = fence;
+      await new Promise<void>((resolve, reject) => {
+        const poll = () => {
+          const status = gl.clientWaitSync(sync, 0, 0);
+          if (status === gl.TIMEOUT_EXPIRED) id = requestAnimationFrame(poll);
+          else if (status === gl.WAIT_FAILED) reject(Error("Read fence failed"));
+          else resolve();
+        };
+        let id = requestAnimationFrame(poll);
+        this.cancelRead = () => {
+          cancelAnimationFrame(id);
+          reject(Error("Patch disposed"));
+        };
+      });
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
+      gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, data);
+      return data;
+    } finally {
+      delete this.cancelRead;
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      gl.deleteSync(fence);
+      gl.deleteBuffer(buffer);
     }
   }
   private draw(renderer: T.WebGLRenderer, s: PatchStep) {
@@ -133,6 +177,8 @@ export class InteractiveField {
     this.surface.cwRect.value.set(s.x, s.z, 1 / this.inputs.grid.size);
   }
   dispose() {
+    this.inputs.samples?.dispose();
+    this.cancelRead?.();
     this.read.dispose();
     this.write.dispose();
     this.quad.material.dispose();

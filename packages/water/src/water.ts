@@ -169,6 +169,7 @@ export class Water extends WaterRenderer implements WaterBackend {
     );
     this.field?.dispose();
     this.field = field;
+    this.queries.ripples = inputs.samples;
     this.setPatch(field);
     return true;
   }
@@ -183,6 +184,7 @@ export class Water extends WaterRenderer implements WaterBackend {
     if (!this.field) return;
     this.field.dispose();
     this.field = undefined;
+    this.queries.ripples = undefined;
     this.setPatch();
   }
   addDisturber(body: Disturber) {
