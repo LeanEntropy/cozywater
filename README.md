@@ -78,12 +78,12 @@
 
 <table>
   <tr>
-    <td width="50%"><a href="examples/pond-floating-box/main.ts"><img src="docs/media/pond.jpg" alt="A wooden crate floating on rippled green water with sun glints"></a><br><b>Floating box.</b> Four buoyancy probes tilt a crate on the swell, and it leaves a wake.</td>
+    <td width="50%"><a href="examples/pond-floating-box/main.ts"><img src="docs/media/pond.jpg" alt="A wooden crate floating on rippled green water with sun glints"></a><br><b>Floating box.</b> Four buoyancy probes tilt the crate. Its bobbing sends out faint rings and its drift leaves a short trail.</td>
     <td width="50%"><a href="examples/lake-shore-sdf/main.ts"><img src="docs/media/shore.jpg" alt="A sandy island in turquoise shallows with posts and a floating crate"></a><br><b>Island shallows.</b> Run-up, foam rings around posts and rocks, and wet sand drying.</td>
   </tr>
   <tr>
     <td width="50%"><a href="examples/river/main.ts"><img src="docs/media/river.jpg" alt="A river winding between sandy banks with a drifting log and white foam at the edges"></a><br><b>Following the current.</b> A log drifts with the same flow the surface shows.</td>
-    <td width="50%"><a href="docs/media/island.mp4"><img src="docs/media/hero.gif" alt="Animated island shallows"></a><br><b>In motion.</b> Five seconds of the lake demo (<a href="docs/media/island.mp4">MP4</a>).</td>
+    <td width="50%"><a href="docs/media/island.mp4"><img src="docs/media/hero.gif" alt="A tethered raft beside Pine Island"></a><br><b>In motion.</b> Watch the floating crate in Island Shallows (<a href="docs/media/island.mp4">MP4</a>).</td>
   </tr>
 </table>
 

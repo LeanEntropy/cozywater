@@ -12,7 +12,6 @@ import {
   uniformArray,
   uv,
   vec2,
-  vec3,
   vec4,
 } from "three/tsl";
 import {
@@ -30,7 +29,8 @@ function fieldNodes(state: WakeState) {
   const u = state.inputs;
   const src = uniformArray(u.uSrc.value, "vec4" as const);
   const dirs = uniformArray(u.uSrcDir.value, "vec4" as const);
-  const shapes = uniformArray(Array.from(u.shape.value), "float" as const);
+  const packets = uniformArray(u.packets.value, "vec4" as const);
+  const shapes = uniformArray(u.shape.value, "vec3" as const);
   const path = uniformArray(u.uTrail.value, "vec4" as const);
   const rect = uniform(state.rect),
     pose = uniform(state.pose),
@@ -44,6 +44,7 @@ function fieldNodes(state: WakeState) {
 
   const fragment = Fn(() => {
     const p = rect.xy.add(uv().sub(0.5).mul(rect.z));
+    const collar = float(0).toVar();
     const slope = vec2(0).toVar(),
       foam = float(0).toVar();
     If(splash.z.greaterThan(0), () => {
@@ -56,7 +57,8 @@ function fieldNodes(state: WakeState) {
     Loop(count, ({ i }) => {
       const s = src.element(i),
         sd = dirs.element(i),
-        shape = shapes.element(i);
+        shape = shapes.element(i).x,
+        axis = shapes.element(i).yz;
       If(s.z.lessThanEqual(0), () => {
         Continue();
       });
@@ -66,7 +68,9 @@ function fieldNodes(state: WakeState) {
         perp = vec2(dir.y.negate(), dir.x);
       const along = d.dot(dir),
         lat = d.dot(perp);
-      const box = vec2(along, lat).abs().sub(sd.zw);
+      const box = vec2(d.dot(axis), d.dot(vec2(axis.y.negate(), axis.x)))
+        .abs()
+        .sub(sd.zw);
       const circle = shape.lessThan(-0.5),
         legs = circle.and(sd.w.lessThan(0.25));
       const raft = shape.greaterThan(0.5);
@@ -86,6 +90,31 @@ function fieldNodes(state: WakeState) {
       const speed = s.w.toVar();
       const env = r.max(0).mul(-0.6).exp().mul(r.greaterThanEqual(0).select(1, 0));
       const ring = r.mul(3.4).sub(time.mul(2.2)).sin().mul(env).toVar();
+      If(shape.equal(0), () => {
+        ring.assign(0);
+        for (let j = 0; j < 2; j++) {
+          const wave = packets.element(i.mul(2).add(j));
+          If(wave.w.greaterThan(0), () => {
+            const delta = p.sub(wave.xy),
+              age = wave.z;
+            const offset = delta.length().sub(sd.z.min(sd.w)).sub(age.mul(1.55));
+            const u = offset.div(age.mul(0.16).add(0.34));
+            const amp = wave.w
+              .mul(0.19)
+              .mul(smoothstep(0, 0.13, age))
+              .mul(smoothstep(0.15, wave.w.mul(0.75).add(0.85), age).oneMinus());
+            slope.addAssign(
+              delta
+                .add(0.0001)
+                .normalize()
+                .mul(u.mul(3).sin())
+                .mul(u.mul(u).negate().exp())
+                .mul(amp)
+                .mul(s.z),
+            );
+          });
+        }
+      });
       If(legs, () => {
         ring.assign(r.mul(8).sub(time.mul(5)).sin().mul(env).mul(r.max(0).negate().exp()).mul(2.5));
         foam.addAssign(ring.max(0).mul(s.z).mul(0.52));
@@ -115,14 +144,14 @@ function fieldNodes(state: WakeState) {
             .mul(s.z),
         );
       });
-      foam.addAssign(
-        r
-          .abs()
-          .mul(-1.9)
-          .exp()
-          .mul(smoothstep(0.3, 3, speed).mul(0.5).mul(bow).add(0.22))
-          .mul(s.z),
-      );
+      const bubbles = smoothstep(0.015, 0.19, r.abs())
+        .oneMinus()
+        .mul(smoothstep(0.3, 3, speed).mul(0.23).mul(bow).add(0.46))
+        .mul(s.z);
+      foam.addAssign(bubbles);
+      If(shape.equal(0), () => {
+        collar.addAssign(bubbles);
+      });
 
       // Bodies without a path (including rocks in a current) shed a short V.
       const owner = samples.greaterThanEqual(2).and(i.equal(int(hull.w)));
@@ -147,6 +176,7 @@ function fieldNodes(state: WakeState) {
               .mul(behind.mul(2.6).sub(time.mul(4)).sin())
               .mul(0.07)
               .mul(speed.min(2))
+              .mul(smoothstep(0.15, 0.75, speed))
               .mul(s.z),
           );
           const streak = lat
@@ -156,7 +186,14 @@ function fieldNodes(state: WakeState) {
             .exp()
             .mul(behind.negate().div(len.mul(0.7)).exp())
             .mul(fade);
-          foam.addAssign(weight.mul(0.3).add(streak.mul(0.5)).mul(speed.min(1.5)).mul(s.z));
+          foam.addAssign(
+            smoothstep(0.2, 1.5, behind)
+              .oneMinus()
+              .mul(streak)
+              .mul(0.46)
+              .mul(speed.min(1.5))
+              .mul(s.z),
+          );
         },
       );
     });
@@ -223,16 +260,15 @@ function fieldNodes(state: WakeState) {
           .mul(smoothstep(0, 0.5, bow));
         const churn = radius.mul(4).sub(age.mul(3)).sin().mul(wash).mul(0.05);
         slope.addAssign(normal.mul(churn.sub(x.mul(3.6).sin().mul(arms).mul(0.3))).mul(gain));
-        const lace = xx
-          .div(bow.mul(0.3).add(0.5))
-          .exp()
-          .mul(bow.negate().div(1.6).exp())
-          .mul(smoothstep(0.1, 0.5, bow));
-        foam.addAssign(wash.mul(0.52).add(lace.mul(0.6)).mul(gain));
+        // Keep broad bow arms in the normal only.
+        const bubbles = smoothstep(0.12, 0.9, stern)
+          .oneMinus()
+          .mul(smoothstep(0.04, 0.45, src.element(slot).w));
+        foam.addAssign(wash.mul(0.52).mul(bubbles).mul(gain));
       },
     );
     const edge = uv().min(uv().oneMinus());
-    return vec4(vec3(slope, foam).mul(smoothstep(0, 0.1, edge.x.min(edge.y))), 1);
+    return vec4(slope, foam, collar).mul(smoothstep(0, 0.1, edge.x.min(edge.y)));
   })();
   return {
     fragment,
@@ -241,9 +277,6 @@ function fieldNodes(state: WakeState) {
       count.value = u.uCount.value;
       samples.value = u.uTrailN.value;
       footprint.value = u.footprint.value;
-      u.shape.value.forEach((value, i) => {
-        shapes.array[i] = value;
-      });
     },
   };
 }

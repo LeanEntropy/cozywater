@@ -302,6 +302,51 @@ test("contact handles invalidate a stationary window and preserve overlapping fo
   c.dispose();
 });
 
+test("mooring swing and slow heave emit a faint packet without height discontinuities", () => {
+  const w = new WakeSources(64);
+  let pose = {x:0,z:0};
+  w.addWakeSource({pose:()=>pose,footprint:"box",reserved:true});
+  const tick = t => w.update(0,0,t,()=>({x:0,z:0}));
+  const [first] = w.field.inputs.packets.value;
+  tick(0);
+  pose = {x:0,z:0,y:4};
+  tick(.1);
+  assert.equal(first.w,0);
+  pose = {x:.018,z:0,y:4.005};
+  tick(.2);
+  assert.ok(first.w>0 && first.w<.1);
+  w.dispose();
+});
+
+test("box rings respond to heave and travel, detach, decay and reset on jumps", async () => {
+  const T = await import("three");
+  const w = new WakeSources(64), object = new T.Object3D();
+  w.addWakeSource({object,footprint:"box",reserved:true});
+  const tick = t => w.update(0,0,t,()=>({x:0,z:0}));
+  const [first,second] = w.field.inputs.packets.value;
+  tick(0); tick(.1);
+  assert.equal(first.w,0);
+  object.position.y=.025;
+  tick(.2);
+  assert.ok(first.w>0);
+  object.position.x=.1;
+  tick(.3);
+  assert.equal(first.x,0);
+  assert.ok(first.z>0);
+  tick(.7); tick(1.1);
+  object.position.x=.25;
+  tick(1.2);
+  assert.equal(first.x,.25);
+  assert.ok(second.w>0);
+  for(let i=13;i<=30;i++) tick(i/10);
+  assert.equal(first.w,0);
+  assert.equal(second.w,0);
+  object.position.x=60;
+  tick(3.1);
+  assert.equal(first.w,0);
+  w.dispose();
+});
+
 test("object wakes use world motion, remove safely and retain their own shape after ranking", async () => {
   const T = await import("three");
   const parent = new T.Group(),
@@ -314,11 +359,18 @@ test("object wakes use world motion, remove safely and retain their own shape af
   const b = w.addWakeSource({ pose: () => ({ x: 1, z: 2 }), radius: 0.3, reserved: true });
   w.update(0, 0, 0, flow);
   parent.position.x = 0.25;
+  parent.rotation.y = Math.PI / 2;
   w.update(0, 0, 0.25, flow);
   const box = w.field.lastRank.kept.find((s) => s.id === "box");
   assert.equal(box.speed, 0);
   assert.equal(box.x, 0.25);
-  assert.deepEqual([...w.field.mat.uniforms.shape.value.slice(0, 2)], [-1, 0]);
+  const [circle, crate] = w.field.mat.uniforms.shape.value;
+  assert.deepEqual([circle.x, crate.x], [-1, 0]);
+  assert.ok(Math.abs(crate.y - 1) < 1e-6 && Math.abs(crate.z) < 1e-6);
+  // Sideways motion must not turn the waterline away from the box.
+  parent.position.z = 0.25;
+  w.update(0, 0, 0.4, flow);
+  assert.ok(Math.abs(crate.y - 1) < 1e-6 && Math.abs(crate.z) < 1e-6);
   a.remove();
   b.remove();
   a.remove();
