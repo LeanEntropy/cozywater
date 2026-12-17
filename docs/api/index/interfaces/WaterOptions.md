@@ -58,6 +58,30 @@
 
 ***
 
+### optics?
+
+> `optional` **optics?**: `object`
+
+Experimental WebGL2 optics. All features default to off.
+
+#### bentRay?
+
+> `optional` **bentRay?**: `boolean`
+
+#### caustics?
+
+> `optional` **caustics?**: `"jacobian"` \| `"tile"`
+
+#### fineGlitter?
+
+> `optional` **fineGlitter?**: `boolean`
+
+#### spectral?
+
+> `optional` **spectral?**: `boolean`
+
+***
+
 ### preset?
 
 > `optional` **preset?**: [`PresetInput`](../type-aliases/PresetInput.md)
