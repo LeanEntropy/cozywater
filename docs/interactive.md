@@ -22,7 +22,7 @@ The solver uses the primary shore SDF and the first 16 registered obstacles inte
 ## Timing, costs and limits
 
 - At enable time Medium selects 192², High and Ultra select 256². Low returns false unless an explicit resolution is supplied. Pass an even resolution from 16 through 512 and a size from 1 to 1000 m. Re-enable after a tier change to select the new resolution.
-- Each tick uses one WebGL2 draw at patch resolution or one WebGPU TSL compute dispatch with one invocation per cell. Two RGBA16F targets cost 576 KiB on Medium and 1 MiB on High. WebGL2 requires half-float colour attachments. Native WebGPU uses a pair of storage textures. The surface samples displacement in the vertex stage and cached gradients in the fragment stage. End-to-end GPU cost is still unmeasured.
+- Each tick uses one WebGL2 draw at patch resolution or one WebGPU TSL compute dispatch with one invocation per cell. Two RGBA16F targets cost 576 KiB on Medium and 1 MiB on High. WebGL2 requires half-float colour attachments. Native WebGPU uses a pair of storage textures. The surface samples displacement in the vertex stage and cached gradients in the fragment stage.
 - The fixed 60 Hz damped wave solver advances at most eight steps per update, dropping excess elapsed time after a long pause. Speed is 4 m/s or slower on fine grids to keep the squared Courant number at or below 0.45. Heights are bounded at ±0.45 m. Scrolling copies whole texels by integer lookup and zeroes uncovered cells.
 - The analytic surface remains active everywhere. Between 34% and 49% of the width from the centre, the patch fades out radially and the existing wake fades in. Register near-field bodies as disturbers as well as wake sources to keep their far trails. Strong slopes feed the existing wake foam texture. Surface gradients lag height by one tick. By default CPU queries remain analytic and there is no patch readback.
 
@@ -61,7 +61,7 @@ Earlier baseline with buoyancy off
 
 With buoyancy enabled both probes rose 0.2207 m after a 0.24 m splash. Medium WebGL2 frame p50/p95 was 17.6/18.3 ms. The WebGL2 query around the solver and copy submission measured 0.126/3.389 ms, with large outliers. WebGPU frame p50/p95 was 17.6/18.4 ms and compute alone measured 0.131/0.131 ms. The compute timestamp excludes the transfer. Leave buoyancy off when budgeting for the base solver.
 
-In this scene both backends reproduced their own pre-interaction image after disabling the patch. Both measured a 1.67 cm upstream height difference with the post enabled. Game integration remains to be measured.
+In this scene both backends reproduced their own pre-interaction image after disabling the patch. Both measured a 1.67 cm upstream height difference with the post enabled.
 
 ## Duckling Cove GPU cost
 
@@ -80,6 +80,19 @@ Off/on refers to the interactive patch. Each water total sums reflection, wake, 
 
 Repeating Medium in reverse order gave WebGL2 off/on medians of 2.340/2.299 ms and p95 of 4.482/6.304 ms. WebGPU gave 1.704/1.835 ms and 2.359/3.146 ms respectively. Differences between runs include clock and scheduling variation. Negative deltas do not imply a speedup. The WebGL2 sum showed a repeatable p95 increase of about 1.8 ms despite similar frame pacing.
 
-For a separate Medium WebGL2 control, add `--whole` to the benchmark command and use a fresh output directory. One GPU timer around the entire frame measured 3.056/6.839 ms p50/p95 off and 3.146/7.019 ms on. The +0.180 ms whole-frame p95 difference was much smaller than the difference with separate pass timers. The game needs its own measurement.
+For a separate Medium WebGL2 control, add `--whole` to the benchmark command and use a fresh output directory. One GPU timer around the entire frame measured 3.056/6.839 ms p50/p95 off and 3.146/7.019 ms on. The +0.180 ms whole-frame p95 difference was much smaller than the difference with separate pass timers.
 
 At fixed poses in pond, lake shore and river at 11:00 and 17:30 with interaction disabled, all six WebGL2 canvas PNGs matched the 0.2.0 baseline (823e096) byte for byte. All six WebGPU page screenshots matched too. Two WebGL2 page screenshots differed by one channel level on up to 197 pixels after compositing.
+
+## CozyRaft integration
+
+The game uses a 30 m patch centred on the raft or on the player while wading. Moving discs follow the leading deck edge, the player and nearby floating timber. Jump entry and timber impacts inject splashes. Low leaves the simulation off. CPU buoyancy remains analytic.
+
+On Medium, one windowed Chrome session on the T1200 measured four consecutive runs of at least ten seconds per scene. Only the grid switched between disabled and 192². The far wake stayed enabled. Each EXT_disjoint_timer_query_webgl2 query covered the whole frame, including the rest of the game.
+
+| GPU p95 in ms | Off | On | On | Off |
+| --- | ---: | ---: | ---: | ---: |
+| BeechRun paddling | 6.08 | 6.08 | 5.97 | 6.13 |
+| Stone Door opening | 5.96 | 6.00 | 6.08 | 6.17 |
+
+The largest increase between adjacent off/on samples was 0.04 ms. Earlier runs in separate browser sessions gave much higher GPU p95 with the patch enabled (18.73 and 18.67 ms respectively, versus 6.00 and 5.92 ms disabled). The difference did not recur in the same-browser test. Frame p95 stayed at 18.4–18.5 ms, close to the idle control on the locked desktop. These results do not establish unlocked performance.

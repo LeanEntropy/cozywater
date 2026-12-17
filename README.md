@@ -57,7 +57,7 @@
 - Follows your scene's sun, sky, fog, tone mapping and time of day automatically, or set it yourself with `water.setLighting()`.
 
 **🚣 Motion**
-- **Wakes** behind moving boats and boxes.
+- **Wakes** behind boats and boxes, with optional [interactive ripples](docs/interactive.md), splashes and bow waves on WebGL2 and WebGPU (0.3.0 preview).
 - **Buoyancy:** `Floater` tilts and bobs objects on the same swell the shader draws.
 - **Currents:** height and flow queries on the CPU, so a log drifts with the river you see.
 
@@ -124,6 +124,15 @@ const float = new Floater(water, { points: "quad", radius: 0.5, tilt: 1 });
 water.addWakeSource({ object: boat, footprint: "box", radius: 0.5, halfLength: 1 });
 ```
 
+Try the interactive patch in the 0.3.0 preview
+
+```js
+if (water.enableInteractive({ size: 30, follow: () => boat.position })) {
+  water.addDisturber({ position: () => boat.position, radius: 0.6, strength: 0.08 });
+  water.splash(boat.position, 0.15, 0.4);
+}
+```
+
 Change the mood:
 
 ```js
@@ -188,6 +197,11 @@ Every scene held **60 fps** on every tier. The demos cost more than the game bec
 
 The full breakdown (surface, reflections, wake, draw calls, triangles, frame times and shader startup) and how to reproduce it are in [docs/demo-performance.md](docs/demo-performance.md). Run it yourself with `npm run bench -- --tier=medium --out=results`.
 
+| [Duckling Cove](docs/interactive.md) with ripples, T1200 water GPU median / p95 | Low (manual override) | Medium | High |
+|:--|--:|--:|--:|
+| WebGL2 | 3.75 / 6.14 ms | 2.31 / 6.23 ms | 3.89 / 5.85 ms |
+| WebGPU | 1.25 / 2.29 ms | 2.16 / 3.15 ms | 2.36 / 2.62 ms |
+
 ## ⚠️ Known limitations
 
 - WebGL2 only for now. WebGPU arrives in 0.2.0.
@@ -203,7 +217,7 @@ The full breakdown (surface, reflections, wake, draw calls, triangles, frame tim
 - [x] Objects visible below the surface in clear water
 - [ ] npm release
 - [x] WebGPU backend with TSL (0.2.0)
-- [ ] Interactive water near the player: a small simulated patch (WebGPU compute) for ripples, splashes and bow waves, blended over the analytic surface (0.3.0)
+- [x] Interactive water near the player on WebGL2 and WebGPU (0.3.0 preview)
 - [ ] Live demo page
 
 ## 🛠️ Development
