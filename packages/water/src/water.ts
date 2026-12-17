@@ -1,11 +1,6 @@
 import * as T from "three";
-import {
-  type Disturber,
-  type InteractiveOptions,
-  PatchInputs,
-  type WaterPoint,
-} from "./core/interactive.js";
-import { InteractiveField } from "./webgl2/interactive.js";
+import type { InteractiveOptions } from "./core/interactive.js";
+import type { InteractiveField } from "./webgl2/interactive.js";
 
 export type { Disturber, InteractiveOptions, WaterPoint } from "./core/interactive.js";
 
@@ -54,7 +49,6 @@ export class Water extends WaterRenderer implements WaterBackend {
   private activeDensity: number;
   private shoreWhite = 0;
   private environment: Partial<WaterEnv>;
-  private field: InteractiveField | undefined;
   private tier: Tier;
   private readonly simulation: Simulation;
   constructor(host: WaterOptions) {
@@ -151,51 +145,14 @@ export class Water extends WaterRenderer implements WaterBackend {
   /** Replacing the patch clears moving bodies and pending splashes.
    * Returns false when disabled by the Low tier default. */
   enableInteractive(options: InteractiveOptions) {
-    if (this.disposed) throw Error("Water disposed");
-    const inputs = new PatchInputs(options, this.tier, this.options.shore.contacts.obstacles);
-    if (!inputs.grid.resolution) {
-      this.disableInteractive();
-      return false;
-    }
-    if (
-      !this.host.renderer.extensions.has("EXT_color_buffer_float") &&
-      !this.host.renderer.extensions.has("EXT_color_buffer_half_float")
-    )
-      throw Error("Half-float water targets unavailable");
-    const field = new InteractiveField(
-      inputs,
-      this.options.bounds,
-      this.options.shore.shoreUniforms.tShore,
-    );
-    this.field?.dispose();
-    this.field = field;
-    this.queries.ripples = inputs.samples;
-    this.setPatch(field);
-    return true;
+    return this.configureInteractive(this.host.renderer, this.tier, options);
   }
-  private setPatch(field?: InteractiveField) {
+  protected override setPatch(field?: InteractiveField) {
     const mat = this.mesh.material;
     const defines = { ...mat.defines };
     if (field) defines.CW_INTERACTIVE = 1;
     else delete defines.CW_INTERACTIVE;
     this.layers.setPatch(defines, field?.surface);
-  }
-  disableInteractive() {
-    if (!this.field) return;
-    this.field.dispose();
-    this.field = undefined;
-    this.queries.ripples = undefined;
-    this.setPatch();
-  }
-  addDisturber(body: Disturber) {
-    if (!this.field) throw Error("Enable interactive water first");
-    return this.field.inputs.addDisturber(body);
-  }
-  removeDisturber(body: Disturber) {
-    return this.field?.inputs.removeDisturber(body) ?? false;
-  }
-  splash(pos: WaterPoint, strength: number, radius: number) {
-    return this.field?.inputs.splash(pos, strength, radius) ?? false;
   }
   setPreset(preset: PresetInput, options?: { blend?: number }) {
     this.simulation.setPreset(preset, options);

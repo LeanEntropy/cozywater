@@ -57,7 +57,8 @@ export class InteractiveField {
   private readonly uniforms;
   private read: T.WebGLRenderTarget;
   private write: T.WebGLRenderTarget;
-  private readonly camera = new T.Camera();
+  // Reversed-depth renderers update the projection even for a clip-space pass.
+  private readonly camera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly quad: T.Mesh<T.PlaneGeometry, T.ShaderMaterial>;
   readonly surface = {
     cwPatch: { value: null as T.Texture | null },

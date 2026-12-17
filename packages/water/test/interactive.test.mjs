@@ -89,7 +89,9 @@ test("failed patch pass restores the host target, face, mip and XR", () => {
     setRenderTarget(...args) {
       calls.push(args);
     },
-    render() {
+    render(_quad, camera) {
+      // WebGLRenderer does this on the first reversed-depth draw.
+      camera.updateProjectionMatrix();
       throw Error("interrupted");
     },
   };

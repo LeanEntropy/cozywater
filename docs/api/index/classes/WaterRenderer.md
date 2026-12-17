@@ -138,6 +138,51 @@
 
 ***
 
+### addDisturber()
+
+> **addDisturber**(`body`): `object`
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `body` | [`Disturber`](../interfaces/Disturber.md) |
+
+#### Returns
+
+`object`
+
+##### remove
+
+> **remove**: () => `boolean`
+
+###### Returns
+
+`boolean`
+
+***
+
+### configureInteractive()
+
+> **configureInteractive**(`renderer`, `tier`, `options`): `boolean`
+
+Replacing the patch clears moving bodies and pending splashes.
+Returns false when disabled by the Low tier default.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `renderer` | `WebGLRenderer` |
+| `tier` | [`Tier`](../type-aliases/Tier.md) |
+| `options` | [`InteractiveOptions`](../interfaces/InteractiveOptions.md) |
+
+#### Returns
+
+`boolean`
+
+***
+
 ### depthAt()
 
 > **depthAt**(`x`, `z`): `number`
@@ -156,6 +201,16 @@
 #### Inherited from
 
 `QuerySurface.depthAt`
+
+***
+
+### disableInteractive()
+
+> **disableInteractive**(): `void`
+
+#### Returns
+
+`void`
 
 ***
 
@@ -227,6 +282,22 @@
 #### Inherited from
 
 `QuerySurface.normalAt`
+
+***
+
+### removeDisturber()
+
+> **removeDisturber**(`body`): `boolean`
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `body` | [`Disturber`](../interfaces/Disturber.md) |
+
+#### Returns
+
+`boolean`
 
 ***
 
@@ -329,6 +400,41 @@
 #### Inherited from
 
 `QuerySurface.shoreDistanceAt`
+
+***
+
+### splash()
+
+> **splash**(`pos`, `strength`, `radius`): `boolean`
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `pos` | [`WaterPoint`](../interfaces/WaterPoint.md) |
+| `strength` | `number` |
+| `radius` | `number` |
+
+#### Returns
+
+`boolean`
+
+***
+
+### updateInteractive()
+
+> **updateInteractive**(`renderer`, `dt`): `void`
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `renderer` | `WebGLRenderer` |
+| `dt` | `number` |
+
+#### Returns
+
+`void`
 
 ***
 

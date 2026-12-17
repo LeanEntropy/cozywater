@@ -1,6 +1,13 @@
 import * as T from "three";
 import type { decodeBake } from "./bake/index.js";
+import {
+  type Disturber,
+  type InteractiveOptions,
+  PatchInputs,
+  type WaterPoint,
+} from "./core/interactive.js";
 import type { WaterLook } from "./core/params.js";
+import type { Tier } from "./core/presets.js";
 import { WaterQueries } from "./core/queries.js";
 import { QuerySurface } from "./core/querySurface.js";
 import type { MapRect } from "./core/waterMap.js";
@@ -8,6 +15,7 @@ import { applyBed, DEFAULT_BED, makeBedUniforms } from "./webgl2/bed.js";
 import { addDepthFoam } from "./webgl2/depthFoam.js";
 import { polarGrid } from "./webgl2/grid.js";
 import { extendShader, type WaterHook } from "./webgl2/hooks.js";
+import { InteractiveField } from "./webgl2/interactive.js";
 import { PlanarReflection } from "./webgl2/reflection.js";
 import type { WakeSources } from "./webgl2/sources.js";
 import type { createShore } from "./webgl2/swash.js";
@@ -47,6 +55,7 @@ interface SurfaceSettings {
 }
 
 export class WaterRenderer extends QuerySurface {
+  protected field: InteractiveField | undefined;
   protected disposed = false;
   protected maps?: ReturnType<typeof decodeBake>;
   readonly queries: WaterQueries;
@@ -97,6 +106,64 @@ export class WaterRenderer extends QuerySurface {
       mat.setMap(maps.tex, options.bounds);
     });
   }
+  /** Replacing the patch clears moving bodies and pending splashes.
+   * Returns false when disabled by the Low tier default. */
+  configureInteractive(renderer: T.WebGLRenderer, tier: Tier, options: InteractiveOptions) {
+    if (this.disposed) throw Error("Water disposed");
+    const inputs = new PatchInputs(options, tier, this.options.shore.contacts.obstacles);
+    if (!inputs.grid.resolution) {
+      this.disableInteractive();
+      return false;
+    }
+    if (
+      !renderer.extensions.has("EXT_color_buffer_float") &&
+      !renderer.extensions.has("EXT_color_buffer_half_float")
+    )
+      throw Error("Half-float water targets unavailable");
+    const field = new InteractiveField(
+      inputs,
+      this.options.bounds,
+      this.options.shore.shoreUniforms.tShore,
+    );
+    this.field?.dispose();
+    this.field = field;
+    this.queries.ripples = inputs.samples;
+    this.setPatch(field);
+    return true;
+  }
+  protected setPatch(field?: InteractiveField) {
+    const mat = this.mesh.material;
+    const defines = { ...mat.defines };
+    if (field) defines.CW_INTERACTIVE = 1;
+    else delete defines.CW_INTERACTIVE;
+    mat.defines = defines;
+    if (field) Object.assign(mat.uniforms, field.surface);
+    else {
+      delete mat.uniforms.cwPatch;
+      delete mat.uniforms.cwRect;
+    }
+    mat.needsUpdate = true;
+  }
+  disableInteractive() {
+    if (!this.field) return;
+    this.field.dispose();
+    this.field = undefined;
+    this.queries.ripples = undefined;
+    this.setPatch();
+  }
+  addDisturber(body: Disturber) {
+    if (!this.field) throw Error("Enable interactive water first");
+    return this.field.inputs.addDisturber(body);
+  }
+  removeDisturber(body: Disturber) {
+    return this.field?.inputs.removeDisturber(body) ?? false;
+  }
+  splash(pos: WaterPoint, strength: number, radius: number) {
+    return this.field?.inputs.splash(pos, strength, radius) ?? false;
+  }
+  updateInteractive(renderer: T.WebGLRenderer, dt: number) {
+    this.field?.update(renderer, dt);
+  }
   extend(hook: WaterHook, glsl: string, uniforms: Record<string, T.IUniform> = {}) {
     const mat = this.mesh.material;
     mat.fragmentShader = extendShader(mat.fragmentShader, hook, glsl);
@@ -112,6 +179,7 @@ export class WaterRenderer extends QuerySurface {
   setSurface(look: WaterLook, t: number, s: SurfaceSettings) {
     const mat = this.mesh.material;
     mat.setDetail(s.full ? "full" : "low");
+    if (this.field) mat.defines.CW_INTERACTIVE = 1;
     mat.setLook(look);
     mat.time = t;
     this.queries.time = t;
@@ -177,6 +245,7 @@ export class WaterRenderer extends QuerySurface {
   }
   dispose() {
     if (this.disposed) return;
+    this.disableInteractive();
     this.disposed = true;
     this.maps?.dispose();
     this.queries.clear();

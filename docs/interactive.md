@@ -26,6 +26,10 @@ The solver uses the primary shore SDF and the first 16 registered obstacles inte
 - The fixed 60 Hz damped wave solver advances at most eight steps per update, dropping excess elapsed time after a long pause. Speed is 4 m/s or slower on fine grids to keep the squared Courant number at or below 0.45. Heights are bounded at ±0.45 m. Scrolling copies whole texels by integer lookup and zeroes uncovered cells.
 - The analytic surface remains active everywhere. Between 34% and 49% of the width from the centre, the patch fades out radially and the existing wake fades in. Register near-field bodies as disturbers as well as wake sources to keep their far trails. Strong slopes feed the existing wake foam texture. Surface gradients lag height by one tick. By default CPU queries remain analytic and there is no patch readback.
 
+## Custom WebGL2 render loops
+
+Hosts that already manage the map, lights and reflection through `WaterRenderer` can call `configureInteractive(renderer, tier, options)` before compiling the water material. After updating body poses, call `updateInteractive(renderer, dtSeconds)` once before rendering the surface. This uses the same disc, splash and disable methods as `Water`. Pass elapsed simulation seconds, including zero while paused. The solver restores the previous render target and supports reversed depth. The higher-level `Water.update` already advances the simulation.
+
 ## Optional buoyancy
 
 Pass `buoyancy: true` to `enableInteractive` to include recent ripple heights in `sample`, `heightAt`, `normalAt` and existing `Floater` probes. Depth and current are unchanged. This works best on small objects near the follow point.

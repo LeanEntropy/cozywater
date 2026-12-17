@@ -210,6 +210,10 @@
 
 `WaterBackend.addDisturber`
 
+#### Inherited from
+
+[`WaterRenderer`](WaterRenderer.md).[`addDisturber`](WaterRenderer.md#adddisturber)
+
 ***
 
 ### applySwash()
@@ -225,6 +229,31 @@
 #### Returns
 
 `void`
+
+***
+
+### configureInteractive()
+
+> **configureInteractive**(`renderer`, `tier`, `options`): `boolean`
+
+Replacing the patch clears moving bodies and pending splashes.
+Returns false when disabled by the Low tier default.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `renderer` | `WebGLRenderer` |
+| `tier` | [`Tier`](../type-aliases/Tier.md) |
+| `options` | [`InteractiveOptions`](../interfaces/InteractiveOptions.md) |
+
+#### Returns
+
+`boolean`
+
+#### Inherited from
+
+[`WaterRenderer`](WaterRenderer.md).[`configureInteractive`](WaterRenderer.md#configureinteractive)
 
 ***
 
@@ -334,6 +363,10 @@
 #### Implementation of
 
 `WaterBackend.disableInteractive`
+
+#### Inherited from
+
+[`WaterRenderer`](WaterRenderer.md).[`disableInteractive`](WaterRenderer.md#disableinteractive)
 
 ***
 
@@ -468,6 +501,10 @@ Returns false when disabled by the Low tier default.
 #### Implementation of
 
 `WaterBackend.removeDisturber`
+
+#### Inherited from
+
+[`WaterRenderer`](WaterRenderer.md).[`removeDisturber`](WaterRenderer.md#removedisturber)
 
 ***
 
@@ -682,6 +719,10 @@ Existing water remains visible while the replacement field bakes.
 
 `WaterBackend.splash`
 
+#### Inherited from
+
+[`WaterRenderer`](WaterRenderer.md).[`splash`](WaterRenderer.md#splash)
+
 ***
 
 ### terrainSwashChunk()
@@ -732,6 +773,27 @@ Call once before the host renders. Offscreen passes never run inside a mirror dr
 #### Implementation of
 
 `WaterBackend.update`
+
+***
+
+### updateInteractive()
+
+> **updateInteractive**(`renderer`, `dt`): `void`
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `renderer` | `WebGLRenderer` |
+| `dt` | `number` |
+
+#### Returns
+
+`void`
+
+#### Inherited from
+
+[`WaterRenderer`](WaterRenderer.md).[`updateInteractive`](WaterRenderer.md#updateinteractive)
 
 ***
 
