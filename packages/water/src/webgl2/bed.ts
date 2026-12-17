@@ -179,7 +179,7 @@ export const BED_GLSL = /* glsl */ `
         vec3 flatRay=refract(-V,vec3(0.,1.,0.),.75);
         vec3 wobble=ray/max(.2,-ray.y)-flatRay/max(.2,-flatRay.y);
         receiver=vWorld.xz-V.xz*gap/max(.01,V.y);
-        vec3 candidate=vec3(receiver.x,vWorld.y-gap,receiver.y)+(delta*.38+wobble*2.8)*gap;
+        vec3 candidate=vec3(receiver.x,vWorld.y-gap,receiver.y)+(delta*.055+wobble*1.65)*gap;
         vec4 clip=projectionMatrix*viewMatrix*vec4(candidate,1.);
         vec2 uv=.5+.5*clip.xy/max(.001,clip.w);
         ivec2 size=textureSize(tShoreDepth,0);
@@ -225,8 +225,8 @@ export const BED_GLSL = /* glsl */ `
       vec3 bedLit = bedCol * (uBodyLight * 0.9 + uSunColor * bedSun * 0.22) * uBedA.y;
 #if defined(CW_TILE) || defined(CW_FOCUS)
       vec2 lightUV=receiver+L.xz*hit*.67;
-      float gain=poolLight(lightUV,t,hit)*bedSun*smoothstep(.02,.22,hit)*(1.-smoothstep(12.,40.,dist));
-      vec3 caustic=1.+gain*uSunColor*.85;
+      float gain=poolLight(lightUV,t,hit)*(1.-smoothstep(.65,1.85,hit))*bedSun*smoothstep(.02,.22,hit)*(1.-smoothstep(12.,40.,dist));
+      vec3 caustic=1.+gain*uSunColor*1.18;
       bedLit*=caustic;
       sceneLit*=caustic;
 #else
@@ -245,7 +245,7 @@ export const BED_GLSL = /* glsl */ `
       vec3 scatter=mix(uShallow,uDeep,smoothstep(.25,2.45,hit))*uBodyLight;
       scatter=mix(scatter,body,smoothstep(1.6,2.5,hit));
       vec3 bedUnder=mix(scatter,mix(bedLit,sceneLit,sceneWeight)*1.38,pass);
-      float mirror=.075+.925*pow(1.-ndv,5.);
+      float mirror=.038+.962*pow(1.-ndv,5.);
 #else
       vec3 bedUnder = mix(body, mix(bedLit,sceneLit,sceneWeight), bedT);
       // Clear littoral water reveals cobbles, preserving the grazing horizon.

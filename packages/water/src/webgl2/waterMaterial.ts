@@ -523,6 +523,13 @@ void main() {
   // Approximate light convergence under a curved surface. The raised
   // wave focuses light toward the sun-facing flank, the trough spreads it.
   float focus=localWave.x*11.-dot(localWave.yz,L.xz)*3.2;
+#ifdef CW_SPECTRAL
+  // Steeper ripples catch the sky even where the flat surface transmits the bed.
+  float facing=dot(localWave.yz,V.xz);
+  float breakup=texture2D(tRipple,vWorld.xz/1.65+t*.012).b;
+  float catchLight=smoothstep(.036,.19,facing)*smoothstep(.19,.72,breakup);
+  water=mix(water,uSkyHorizon,catchLight*.18);
+#endif
   water*=1.+focus/(1.+abs(focus)*1.65)*(.55+.45*sunVis);
 #endif
   water += glit + glow;

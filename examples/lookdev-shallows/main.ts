@@ -18,13 +18,13 @@ const camera = new T.PerspectiveCamera(36, 1.5, 0.08, 120);
 camera.position.set(0, 7, 9);
 camera.lookAt(0, 0, 0);
 const light = new T.DirectionalLight("#fff0c9", 3.2);
-light.position.set(5, 7, -8);
+light.position.set(6, 8, -6);
 light.castShadow = true;
 light.shadow.mapSize.setScalar(cinema ? 4096 : 2048);
 Object.assign(light.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9, far: 30 });
 light.shadow.camera.updateProjectionMatrix();
 light.shadow.normalBias = 0.012;
-scene.add(light, new T.HemisphereLight("#bbddff", "#ffe5ae", 1.35));
+scene.add(light, new T.HemisphereLight("#bbddff", "#ffe5ae", 1.85));
 scene.traverse((obj) => {
   if (obj instanceof T.Light) obj.layers.enable(3);
 });
@@ -52,22 +52,45 @@ const water = new Water({
 });
 await water.ready;
 water.setPreset({
-  calm: 0.742,
-  glitter: 0.045,
-  deep: params.has("off") ? "#003557" : "#005487",
-  shallow: "#00aca0",
-  absorb: 0.54,
+  calm: 0.81,
+  glitter: 0.012,
+  deep: params.has("off") ? "#003557" : "#00457c",
+  shallow: "#00c3b6",
+  absorb: 0.49,
   shoreFoam: 0,
   wakeFoam: 0,
 });
 water.enableInteractive({
   size: 14,
   resolution: cinema ? 512 : 192,
-  follow: () => ({ x: 0, z: 0 }),
+  follow: () => ({ x: 1.93, z: -1.35 }),
 });
 for (const [x, z] of posts) water.addObstacle({ x, z, radius: 0.24 });
 const buffer = new T.WebGLRenderTarget(1, 1, { stencilBuffer: true, type: T.HalfFloatType });
-const present = new FullScreenQuad(new T.MeshBasicMaterial({ map: buffer.texture }));
+// Gather bright neighbours in linear light before the display transform.
+const present = new FullScreenQuad(
+  new T.ShaderMaterial({
+    uniforms: { source: { value: buffer.texture } },
+    vertexShader: `varying vec2 coord;
+    void main(){coord=uv;gl_Position=vec4(position.xy,0.,1.);}`,
+    fragmentShader: `uniform sampler2D source;
+    varying vec2 coord;
+    void main(){
+      vec3 c=texture2D(source,coord).rgb;
+      vec3 halo=vec3(0.);
+      for(int i=0;i<12;i++){
+        float a=float(i)*2.4;
+        vec2 d=vec2(cos(a)*.667,sin(a))*(.001+.00068*float(i));
+        halo+=max(texture2D(source,coord+d).rgb-.72,0.);
+      }
+      c+=halo*.014;
+      c*=mix(vec3(.89,1.06,1.04),vec3(1.12,1.05,.93),smoothstep(.1,.7,c.r));
+      gl_FragColor=vec4(c,1.);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+  }),
+);
 renderer.toneMapping = T.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.9;
 function resize() {
@@ -80,10 +103,21 @@ window.addEventListener("resize", resize);
 let time = 0;
 function draw(dt: number) {
   renderer.info.reset();
+  // Impulses land outside each solid. Stagger the three contacts.
   for (const [i, [x, z]] of [walker, ...posts].entries()) {
-    const period = i ? 2.7 : 1.18;
-    if ((time + i * 0.46) % period < dt)
-      water.splash({ x: x + (i ? 0.31 : 0), z }, i ? 0.14 : 0.25, 0.32);
+    const period = i ? 1.34 : 1.18;
+    const phase = time - i * 0.075;
+    if (
+      Math.floor((phase + dt) / period) === Math.floor(phase / period) &&
+      !(time === 0 && i === 0)
+    )
+      continue;
+    if (!i) water.splash({ x, z }, 0.26, 0.31);
+    else
+      for (const sign of [-1, 1]) {
+        water.splash({ x: x + 0.31 * sign, z }, 0.092, 0.29);
+        water.splash({ x, z: z + 0.31 * sign }, 0.092, 0.29);
+      }
   }
   time += dt;
   water.update(dt);
