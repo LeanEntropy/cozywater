@@ -1,0 +1,31 @@
+# Interactive water (0.3.0 in development)
+
+The WebGL2 Water facade can run one local wave simulation over its analytic surface. The patch is opt-in. WebGPU compute, optional buoyancy readback and the playable demo remain in development.
+
+```ts
+const post = water.addObstacle({ x: 2, z: -1, radius: 0.35 });
+if (water.enableInteractive({ size: 30, follow: () => swimmer.position })) {
+  const body = { position: () => swimmer.position, radius: 0.4, strength: 0.08 };
+  water.addDisturber(body);
+  water.splash(swimmer.position, 0.18, 0.45);
+  // Keep calling water.update(dtSeconds) before drawing the scene.
+  // When leaving the water, call water.removeDisturber(body).
+}
+// Use post.remove() to remove both its foam and collision footprint.
+// Call water.disableInteractive() to free both simulation targets.
+```
+
+Positions are world X/Z in metres. Follow and body callbacks may return live Vector3s. A moving disc adds the difference between two smooth displacement profiles. A stationary disc stops injecting waves. The default strength is 0.08 m. Strengths are signed metres within ±1 and radii must be positive and at most 100 m. Splash returns false if disabled or if 16 splashes already await the next tick. Up to 16 moving discs are supported. Registration returns a removal handle. Enable again to reset the patch and clear all moving discs and queued impulses.
+
+The solver uses the primary shore SDF and the first 16 registered obstacles intersecting the patch circle in registration order. A mesh obstacle uses its bounding sphere. Solids return the neighbouring water height at their boundary, which reflects incoming waves. Overlapping bodies at distinct levels do not have independent simulations.
+
+## Timing, costs and limits
+
+- At enable time Medium selects 192², High and Ultra select 256². Low returns false unless an explicit resolution is supplied. Pass an even resolution from 16 through 512 and a size from 1 to 1000 m. Re-enable after a tier change to select the new resolution.
+- Each tick costs one fullscreen draw at patch resolution. Two RGBA16F targets cost 576 KiB on Medium and 1 MiB on High. The device must support half-float colour attachments. The surface samples displacement in the vertex stage and cached gradients in the fragment stage. End-to-end GPU cost is still unmeasured.
+- The fixed 60 Hz damped wave solver advances at most eight steps per update, dropping excess elapsed time after a long pause. Speed is 4 m/s or slower on fine grids to keep the squared Courant number at or below 0.45. Heights are bounded at ±0.45 m. Scrolling copies whole texels by integer lookup and zeroes uncovered cells.
+- The analytic surface remains active everywhere. Between 34% and 49% of the width from the centre, the patch fades out radially and the existing wake fades in. Register near-field bodies as disturbers as well as wake sources to keep their far trails. Strong slopes feed the existing wake foam texture. Surface gradients lag height by one tick. CPU queries remain analytic and gameplay performs no patch readback.
+
+## Hardware check
+
+After building, run `node tools/interactive-smoke.mjs <output-directory>` on the T1200 in windowed Chrome. This diagnostic uses asynchronous test-only texture reads. It records six frames at a fixed analytic time, checks patch-off image equality, compares reflected pressure with the obstacle removed, and samples the field every 600 ticks during 36,000 consecutive splash updates. The ten minutes are simulation time. This test does not measure gameplay performance.

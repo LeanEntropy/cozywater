@@ -41,7 +41,21 @@ import { makeFoamTexture, makeRippleTexture } from "./textures.js";
 
 import { MAP_SAMPLE_GLSL, SWELL_GLSL } from "../shaders/surface.glsl.js";
 
+const interactive = /* glsl */ `
+#ifdef CW_INTERACTIVE
+uniform sampler2D cwPatch;
+uniform vec3 cwRect;
+vec4 nearField(vec2 xz){
+  vec2 d=(xz-cwRect.xy)*cwRect.z;
+  float f=cwRect.z>0.?1.-smoothstep(.34,.49,length(d)):0.;
+  if(f<=0.)return vec4(0.);
+  vec4 s=textureLod(cwPatch,d+.5,0.);
+  return vec4(s.r,s.ba,1.)*f;
+}
+#endif
+`;
 const vertex = /* glsl */ `
+${interactive}
 uniform float uTime;
 uniform float uLevel;
 uniform float uSwellAmp;
@@ -73,6 +87,9 @@ void main() {
     vec3 disp = swellDisp(xz, amp, length(xz - cameraPosition.xz), n);
     p += disp;
   }
+#ifdef CW_INTERACTIVE
+  p.y += nearField(p.xz).x;
+#endif
   vSwellN = n;
   vWorld = p;
   // the mirror is a plane at the water level: project the undisplaced point
@@ -95,6 +112,7 @@ ${MAP_SAMPLE_GLSL}
 uniform float wakeGain;
 uniform bool showWake;
 ${fogChunk}
+${interactive}
 uniform float uTime;
 uniform float uLevel;
 uniform sampler2D tRipple;
@@ -348,6 +366,12 @@ void main() {
   vec3 wk = vec3(0.0);
 #else
   vec3 wk = wake(vWorld.xz)*wakeGain;
+#endif
+#ifdef CW_INTERACTIVE
+  vec4 localWave=nearField(vWorld.xz);
+  wk=mix(wk,vec3(0.),localWave.w);
+  wk.xy+=localWave.yz;
+  wk.z+=smoothstep(.09,.35,length(localWave.yz));
 #endif
   slope += wk.xy+bankNormal*crest*.12;
 #ifdef WK_FRAG_SWELL

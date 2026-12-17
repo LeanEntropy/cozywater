@@ -168,6 +168,7 @@ export function createContacts(
   return {
     setFoam,
     addObstacle,
+    obstacles: objects as ReadonlySet<{ x: number; z: number; radius: number }>,
     contactUniforms,
     updateContacts,
     stamps,

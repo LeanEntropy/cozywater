@@ -1,4 +1,14 @@
 import * as T from "three";
+import {
+  type Disturber,
+  type InteractiveOptions,
+  PatchInputs,
+  type WaterPoint,
+} from "./core/interactive.js";
+import { InteractiveField } from "./webgl2/interactive.js";
+
+export type { Disturber, InteractiveOptions, WaterPoint } from "./core/interactive.js";
+
 import type { WaterBackend } from "./core/backend.js";
 import { deriveCalm } from "./core/params.js";
 import {
@@ -44,6 +54,8 @@ export class Water extends WaterRenderer implements WaterBackend {
   private activeDensity: number;
   private shoreWhite = 0;
   private environment: Partial<WaterEnv>;
+  private field: InteractiveField | undefined;
+  private tier: Tier;
   private readonly simulation: Simulation;
   constructor(host: WaterOptions) {
     const { scene, level = 0, reflection = {}, wake = {} } = host;
@@ -64,6 +76,7 @@ export class Water extends WaterRenderer implements WaterBackend {
       depthFoam: () => q.contactFoam,
     });
     this.host = host;
+    this.tier = typeof host.quality === "string" ? host.quality : "medium";
     this.simulation = simulation;
     this.sources = sources;
     this.layers = new BodyLayers(this.mesh, queries, bounds);
@@ -97,6 +110,7 @@ export class Water extends WaterRenderer implements WaterBackend {
     const q = quality(tier, this.settings);
     const version = ++this.mapVersion;
     if (this.disposed) throw Error("Water disposed");
+    if (typeof tier === "string") this.tier = tier;
     Object.assign(this.settings, q);
     this.resize(q);
     const source = this.host.shore?.source;
@@ -132,6 +146,54 @@ export class Water extends WaterRenderer implements WaterBackend {
     if (mirror.detailLayer !== undefined) this.reflection.detail = q.detail;
     this.options.sources.field.target.setSize(q.wake, q.wake);
     this.mesh.material.setDetail(q.full ? "full" : "low");
+    if (this.field) this.mesh.material.defines.CW_INTERACTIVE = 1;
+  }
+  /** Replacing the patch clears moving bodies and pending splashes.
+   * Returns false when disabled by the Low tier default. */
+  enableInteractive(options: InteractiveOptions) {
+    if (this.disposed) throw Error("Water disposed");
+    const inputs = new PatchInputs(options, this.tier, this.options.shore.contacts.obstacles);
+    if (!inputs.grid.resolution) {
+      this.disableInteractive();
+      return false;
+    }
+    if (
+      !this.host.renderer.extensions.has("EXT_color_buffer_float") &&
+      !this.host.renderer.extensions.has("EXT_color_buffer_half_float")
+    )
+      throw Error("Half-float water targets unavailable");
+    const field = new InteractiveField(
+      inputs,
+      this.options.bounds,
+      this.options.shore.shoreUniforms.tShore,
+    );
+    this.field?.dispose();
+    this.field = field;
+    this.setPatch(field);
+    return true;
+  }
+  private setPatch(field?: InteractiveField) {
+    const mat = this.mesh.material;
+    const defines = { ...mat.defines };
+    if (field) defines.CW_INTERACTIVE = 1;
+    else delete defines.CW_INTERACTIVE;
+    this.layers.setPatch(defines, field?.surface);
+  }
+  disableInteractive() {
+    if (!this.field) return;
+    this.field.dispose();
+    this.field = undefined;
+    this.setPatch();
+  }
+  addDisturber(body: Disturber) {
+    if (!this.field) throw Error("Enable interactive water first");
+    return this.field.inputs.addDisturber(body);
+  }
+  removeDisturber(body: Disturber) {
+    return this.field?.inputs.removeDisturber(body) ?? false;
+  }
+  splash(pos: WaterPoint, strength: number, radius: number) {
+    return this.field?.inputs.splash(pos, strength, radius) ?? false;
   }
   setPreset(preset: PresetInput, options?: { blend?: number }) {
     this.simulation.setPreset(preset, options);
@@ -191,6 +253,7 @@ export class Water extends WaterRenderer implements WaterBackend {
     const { x, z } = camera.position;
     this.updateSurface();
     super.setLighting({ ...sceneLighting(scene), ...this.environment }, this.shoreWhite);
+    this.field?.update(renderer, dt);
     this.layers.update();
     this.options.shore.contacts.updateContacts(x, z, this.activeDensity, () => {});
     const focus = wake === false ? camera.position : this.sources.focus(camera.position);
@@ -259,6 +322,7 @@ export class Water extends WaterRenderer implements WaterBackend {
   override dispose() {
     for (const restore of this.cleanup.values()) restore();
     this.cleanup.clear();
+    this.disableInteractive();
     this.layers.dispose();
     super.dispose();
   }

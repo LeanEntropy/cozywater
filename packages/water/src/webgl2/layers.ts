@@ -176,6 +176,19 @@ export class BodyLayers {
     for (const l of this.layers.values()) Object.assign(l.mesh.material.uniforms, uniforms);
     this.refresh();
   }
+  setPatch(defines: T.ShaderMaterial["defines"], surface?: Record<string, T.IUniform>) {
+    const apply = (mat: T.ShaderMaterial) => {
+      mat.defines = defines;
+      if (surface) Object.assign(mat.uniforms, surface);
+      else {
+        delete mat.uniforms.cwPatch;
+        delete mat.uniforms.cwRect;
+      }
+      mat.needsUpdate = true;
+    };
+    apply(this.root.material);
+    for (const layer of this.layers.values()) apply(layer.mesh.material);
+  }
   update() {
     for (const { mesh, body } of this.layers.values()) {
       const mat = mesh.material;
