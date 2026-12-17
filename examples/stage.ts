@@ -100,7 +100,9 @@ export async function prepare(
     params.set("hour", golden ? "11" : "17.5");
     location.search = params.toString();
   };
-  quality.after(light, toggle);
+  const clock = document.querySelector(".clock");
+  if (clock) clock.after(toggle);
+  else quality.after(light, toggle);
   quality.selectedIndex = Object.keys(tiers).indexOf(tier);
   const scene = new T.Scene();
   scene.background = new T.Color("#89bed5");
@@ -236,6 +238,7 @@ export async function prepare(
       onTier,
       sun,
       golden,
+      renderer,
       canvas: renderer.domElement,
     };
   };

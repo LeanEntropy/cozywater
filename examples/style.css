@@ -119,6 +119,14 @@ body.clean header,
 body.clean footer {
   display: none;
 }
+.clock {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  accent-color: #ffedbb;
+  font-variant-numeric: tabular-nums;
+  padding: 6px 10px;
+}
 .wade button[aria-pressed="true"] {
   background: #ffedbb;
   color: #203a3f;
