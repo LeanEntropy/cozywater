@@ -1,3 +1,13 @@
+import {
+  type Disturber,
+  type InteractiveOptions,
+  PatchInputs,
+  type WaterPoint,
+} from "./core/interactive.js";
+import { InteractiveField } from "./tsl/interactive.js";
+
+export type { Disturber, InteractiveOptions, WaterPoint } from "./core/interactive.js";
+
 import * as T from "three";
 import type { NodeMaterial, WebGPURenderer } from "three/webgpu";
 import type { WaterBackend } from "./core/backend.js";
@@ -38,11 +48,14 @@ export class Water extends QuerySurface implements WaterBackend {
   private maps?: Awaited<ReturnType<Simulation["load"]>>;
   private disposed = false;
   private version = 0;
+  private field: InteractiveField | undefined;
+  private tier: Tier;
   private density = 0;
   private shoreWhite = 0;
 
   constructor(private readonly host: WaterOptions) {
     super();
+    this.tier = typeof host.quality === "string" ? host.quality : "medium";
     const sim = new Simulation(host);
     this.simulation = sim;
     this.look = sim.look;
@@ -87,12 +100,45 @@ export class Water extends QuerySurface implements WaterBackend {
     await this.ready;
     if (this.disposed || version !== this.version) return;
     const q = this.simulation.settings;
+    if (typeof tier === "string") this.tier = tier;
     Object.assign(q, quality(tier, q));
     this.sources.field.target.setSize(q.wake, q.wake);
     const source = this.host.shore?.source;
     if (source && ("sdf" in source || ("resolution" in source && source.resolution !== undefined)))
       return;
     if (this.density !== q.density) await this.install();
+  }
+  /** Replacing the patch clears moving bodies and pending splashes.
+   * Returns false when disabled by the Low tier default. */
+  enableInteractive(options: InteractiveOptions) {
+    if (this.disposed) throw Error("Water disposed");
+    const inputs = new PatchInputs(options, this.tier, this.contacts.obstacles);
+    if (!inputs.grid.resolution) {
+      this.disableInteractive();
+      return false;
+    }
+
+    const field = new InteractiveField(inputs, this.simulation.bounds, this.shore);
+    this.field?.dispose();
+    this.field = field;
+    this.nodes.setPatch(field);
+    return true;
+  }
+  disableInteractive() {
+    if (!this.field) return;
+    this.field.dispose();
+    this.field = undefined;
+    this.nodes.setPatch();
+  }
+  addDisturber(body: Disturber) {
+    if (!this.field) throw Error("Enable interactive water first");
+    return this.field.inputs.addDisturber(body);
+  }
+  removeDisturber(body: Disturber) {
+    return this.field?.inputs.removeDisturber(body) ?? false;
+  }
+  splash(pos: WaterPoint, strength: number, radius: number) {
+    return this.field?.inputs.splash(pos, strength, radius) ?? false;
   }
   setEnvironment(env: Partial<WaterEnv> | "auto") {
     this.shoreWhite = 0;
@@ -118,6 +164,7 @@ export class Water extends QuerySurface implements WaterBackend {
     this.nodes.planar.value = this.mirror.render(this.mesh, sim.settings) ? 1 : 0;
     this.contacts.setFoam(this.look.shore.rings, this.look.shore.streaks);
     this.contacts.updateContacts(x, z, this.density, () => {});
+    this.field?.update(this.host.renderer, dt);
     if (wake !== false) {
       const focus = this.sources.focus(camera.position);
       this.sources.update(focus.x, focus.z, sim.time, (a, b) => {
@@ -147,6 +194,7 @@ export class Water extends QuerySurface implements WaterBackend {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    this.field?.dispose();
     this.mesh.removeFromParent();
     this.mesh.geometry.dispose();
     this.nodes.film.dispose();

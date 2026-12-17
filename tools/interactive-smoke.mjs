@@ -32,13 +32,16 @@ try {
       console.error(m.text());
     }
   });
-  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("pageerror", (e) => {
+    console.error(e.message);
+    errors.push(e.message);
+  });
   await page.route("**/*", (route) => {
     const name = new URL(route.request().url()).pathname.slice(1);
     if (!name)
       return route.fulfill({
         contentType: "text/html",
-        body: `<link rel="icon" href="data:,"><script type="importmap">{"imports":{"three":"/three.module.js"}}</script>`,
+        body: `<link rel="icon" href="data:,"><script type="importmap">{"imports":{"three":"/three.module.js","three/webgpu":"/three.webgpu.js","three/tsl":"/three.tsl.js"}}</script>`,
       });
     if (!/^[a-zA-Z0-9_.-]+\.js$/.test(name)) return route.abort();
     return route.fulfill({
@@ -56,10 +59,20 @@ try {
   });
   console.log(gpu);
   assert.match(gpu, /NVIDIA.*T1200/i);
-  const report = await page.evaluate(async () => {
+  const report = await page.evaluate(async (compute) => {
     const T = await import("three");
-    const { Water } = await import("/index.js");
-    const renderer = new T.WebGLRenderer({ preserveDrawingBuffer: true });
+    const { Water } = await import(compute ? "/webgpu.js" : "/index.js");
+    const renderer = compute
+      ? new (await import("three/webgpu")).WebGPURenderer()
+      : new T.WebGLRenderer({ preserveDrawingBuffer: true });
+    let adapter;
+    if (compute) {
+      await renderer.init();
+      const device = renderer.backend.device;
+      adapter = device?.adapterInfo.vendor;
+      if (adapter !== "nvidia") throw Error("Unexpected WebGPU adapter " + adapter);
+      device.addEventListener("uncapturederror", (e) => console.error(e.error.message));
+    }
     renderer.setSize(960, 540);
     const scene = new T.Scene(),
       camera = new T.PerspectiveCamera(44, 16 / 9, 0.1, 500);
@@ -103,8 +116,28 @@ try {
     let peak = 0,
       solidCells = 0,
       checks = 0;
+    async function read(field) {
+      if (!compute) return renderer.readRenderTargetPixelsAsync(field.read, 0, 0, n, n, samples);
+      const backend = renderer.backend,
+        device = backend.device;
+      const buffer = device.createBuffer({
+        size: samples.byteLength,
+        usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+      });
+      const encoder = device.createCommandEncoder();
+      encoder.copyTextureToBuffer(
+        { texture: backend.get(field.read).texture },
+        { buffer, bytesPerRow: n * 8 },
+        [n, n],
+      );
+      device.queue.submit([encoder.finish()]);
+      await buffer.mapAsync(GPUMapMode.READ);
+      samples.set(new Uint16Array(buffer.getMappedRange()));
+      buffer.unmap();
+      buffer.destroy();
+    }
     async function check() {
-      await renderer.readRenderTargetPixelsAsync(field.read, 0, 0, n, n, samples);
+      await read(field);
       let high = 0,
         solids = 0;
       for (let i = 0; i < samples.length; i += 4) {
@@ -141,11 +174,17 @@ try {
     const after = render();
     // Exercise the public host update path and compare identical impulses
     // with and without the solid. Keep the visible post in both draws.
-    async function pressure() {
+    async function pressure(scroll = false) {
       water.enableInteractive({ follow: () => p });
       water.splash(p, 0.24, 0.55);
-      for (let i = 0; i < 25; i++) water.update(tick);
-      await renderer.readRenderTargetPixelsAsync(water.field.read, 0, 0, n, n, samples);
+      for (let i = 0; i < 25; i++) {
+        if (scroll && i === 12) {
+          p.x = (7 * 30) / n;
+          p.z = (-4 * 30) / n;
+        }
+        water.update(tick);
+      }
+      await read(water.field);
       return Array.from({ length: n * n }, (_, i) => T.DataUtils.fromHalfFloat(samples[i * 4]));
     }
     p.x = 0;
@@ -159,12 +198,89 @@ try {
         reflected = Math.max(reflected, Math.abs(blocked[k] - clear[k]));
       }
     if (!(reflected > 0.001)) throw Error("No reflected signal upstream of post");
+    const shifted = await pressure(true);
+    let scrollError = 0;
+    for (let j = 48; j < n - 48; j++)
+      for (let i = 48; i < n - 48; i++) {
+        scrollError = Math.max(
+          scrollError,
+          Math.abs(shifted[j * n + i] - clear[(j - 4) * n + i + 7]),
+        );
+      }
+    if (scrollError > 0.0001) throw Error("Scroll drift " + scrollError);
+
+    // Windowed frame pacing and isolated solver cost. The surface draw
+    // contributes to frame time but is outside the solver query.
+    const gl = compute ? null : renderer.getContext();
+    const timer = gl?.getExtension("EXT_disjoint_timer_query_webgl2");
+    if (compute)
+      renderer.backend.trackTimestamp = renderer.backend.device.features.has("timestamp-query");
+    const framesMs = [],
+      solver = [],
+      pending = [];
+    const raf = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    renderer.info.autoReset = false;
+    water.addDisturber({ position: () => p, radius: 0.4 });
+    for (let i = 0; i < 30; i++) {
+      water.update(tick);
+      renderer.render(scene, camera);
+      await raf();
+    }
+    if (compute && renderer.backend.trackTimestamp)
+      await Promise.all(["compute", "render"].map((k) => renderer.resolveTimestampsAsync(k)));
+    const start = await raf();
+    let last = start;
+    while (last - start < 10000) {
+      renderer.info.reset();
+      p.x = Math.sin(framesMs.length * 0.024);
+      if (framesMs.length % 24 === 0) water.splash(p, 0.12, 0.42);
+      if (timer) {
+        const q = gl.createQuery();
+        pending.push(q);
+        gl.beginQuery(timer.TIME_ELAPSED_EXT, q);
+      }
+      water.field.update(renderer, tick);
+      if (timer) gl.endQuery(timer.TIME_ELAPSED_EXT);
+      renderer.render(scene, camera);
+      if (compute && renderer.backend.trackTimestamp) {
+        const [ms] = await Promise.all(
+          ["compute", "render"].map((k) => renderer.resolveTimestampsAsync(k)),
+        );
+        if (Number.isFinite(ms)) solver.push(ms);
+      }
+      const now = await raf();
+      framesMs.push(now - last);
+      last = now;
+      if (timer) {
+        if (gl.getParameter(timer.GPU_DISJOINT_EXT)) throw Error("Disjoint GPU timer");
+        while (pending.length && gl.getQueryParameter(pending[0], gl.QUERY_RESULT_AVAILABLE)) {
+          const q = pending.shift();
+          solver.push(gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6);
+          gl.deleteQuery(q);
+        }
+      }
+    }
+    for (const q of pending) gl.deleteQuery(q);
+    function stats(a) {
+      a.sort((x, y) => x - y);
+      const at = (p) => a[Math.ceil(a.length * p) - 1];
+      return { samples: a.length, p50: at(0.5), p95: at(0.95), p99: at(0.99), max: at(1) };
+    }
+    const timing = {
+      frames: stats(framesMs),
+      solver: stats(solver),
+      draws: renderer.info.render.drawCalls ?? renderer.info.render.calls,
+      triangles: renderer.info.render.triangles,
+    };
     water.dispose();
     renderer.dispose();
     return {
+      adapter,
       baseline,
       frames,
       reflected,
+      scrollError,
+      timing,
       identical: after === baseline,
       signal,
       checks,
@@ -173,7 +289,7 @@ try {
       settled,
       n,
     };
-  });
+  }, process.argv.includes("--webgpu"));
   const { baseline, frames, ...metrics } = report;
   for (const [i, data] of [baseline, ...frames].entries())
     writeFileSync(

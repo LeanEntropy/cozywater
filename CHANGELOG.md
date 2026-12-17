@@ -2,7 +2,7 @@
 
 ## 0.3.0 (unreleased)
 
-- Added an opt-in WebGL2 ripple field with whole-texel tracking, moving discs, splash impulses, shore and obstacle reflection, and a radial transition to far wakes. See [Interactive water](docs/interactive.md) for current limits.
+- Added an opt-in ripple field for WebGL2 and native WebGPU (TSL compute) with whole-texel tracking, moving discs, splash impulses, shore and obstacle reflection, and a radial transition to far wakes. See [Interactive water](docs/interactive.md) for current limits.
 
 ## 0.2.0 (unreleased)
 

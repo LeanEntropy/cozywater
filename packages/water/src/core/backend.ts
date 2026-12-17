@@ -1,4 +1,5 @@
 import type { WaterEnv } from "../webgl2/waterMaterial.js";
+import type { Disturber, InteractiveOptions, WaterPoint } from "./interactive.js";
 import type { Preset, PresetInput, QualitySettings, Tier } from "./presets.js";
 import type { QuerySurface } from "./querySurface.js";
 import type { Source } from "./sources.js";
@@ -7,6 +8,11 @@ import type { Source } from "./sources.js";
 export interface WaterBackend extends QuerySurface {
   readonly look: Preset;
   readonly ready: Promise<void>;
+  enableInteractive(options: InteractiveOptions): boolean;
+  disableInteractive(): void;
+  addDisturber(body: Disturber): { remove(): boolean };
+  removeDisturber(body: Disturber): boolean;
+  splash(pos: WaterPoint, strength: number, radius: number): boolean;
   addWakeSource(source: Source): { remove(): void };
   setPreset(input: PresetInput, options?: { blend?: number }): void;
   setQuality(tier: Tier | Partial<QualitySettings>): Promise<void>;

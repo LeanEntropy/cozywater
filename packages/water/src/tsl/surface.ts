@@ -34,6 +34,7 @@ import { MAP_DEPTH_RANGE } from "../core/waterMap.js";
 import { bedTexture, DEFAULT_BED } from "../webgl2/bed.js";
 import { makeRippleTexture } from "../webgl2/textures.js";
 import type { WaterEnv } from "../webgl2/waterMaterial.js";
+import type { InteractiveField } from "./interactive.js";
 import type { PlanarMirror } from "./reflection.js";
 import { shoreline } from "./shore.js";
 import { terrainFilm } from "./swash.js";
@@ -115,7 +116,8 @@ export function surface(
   // Reuse the displacement phase on Low. Keep one pipeline for live tier switches.
   const vertexNormal = varyingProperty("vec3", "cozySwellNormal");
   const full = uniform(1);
-  material.positionNode = Fn(() => {
+  let patch: InteractiveField | undefined;
+  const position = Fn(() => {
     const depth = sample(initial).r.mul(MAP_DEPTH_RANGE);
     const amp = swell.mul(smoothstep(fade.mul(0.1875), fade, depth));
     const p = vec3(positionGeometry.x, level, positionGeometry.z).toVar();
@@ -133,10 +135,11 @@ export function surface(
       const slope = dir.mul(A.mul(a.z).mul(th.cos()));
       normal.subAssign(vec3(slope.x, A.mul(a.z * w.z).mul(th.sin()), slope.y));
     });
+    if (patch) p.y.addAssign(patch.sample(modelWorldMatrix.mul(vec4(p, 1)).xz).x);
     vertexNormal.assign(normal);
     return p;
-  })();
-  material.fragmentNode = Fn(() => {
+  });
+  const fragment = Fn(() => {
     const p = positionWorld.xz;
     const mapped = sample(p);
     const depth = mapped.r.mul(MAP_DEPTH_RANGE);
@@ -247,10 +250,16 @@ export function surface(
       }
     });
     const wakeUV = p.sub(wakeRect.xy).div(wakeRect.z).add(0.5);
-    const wk =
+    let wk =
       host.wake === false
         ? vec3(0)
         : wakeUV.sub(0.5).abs().lessThan(0.5).all().select(wakeMap.sample(wakeUV).rgb, vec3(0));
+    if (patch) {
+      const local = patch.sample(p);
+      wk = wk
+        .mul(local.w.oneMinus())
+        .add(vec3(local.yz, smoothstep(0.09, 0.35, local.yz.length())));
+    }
     const slope = mix(
       layer(0),
       layer(0.5),
@@ -416,7 +425,14 @@ export function surface(
       ),
       1,
     );
-  })();
+  });
+  function setPatch(field?: InteractiveField) {
+    patch = field;
+    material.positionNode = position();
+    material.fragmentNode = fragment();
+    material.needsUpdate = true;
+  }
+  setPatch();
   function update(env: WaterEnv, shoreWhite: number) {
     bands.update();
     shoreLight.value.copy(env.bodyLight).lerp(white, shoreWhite);
@@ -471,6 +487,7 @@ export function surface(
     map,
     shore,
     material,
+    setPatch,
     update,
     dispose() {
       bands.dispose();

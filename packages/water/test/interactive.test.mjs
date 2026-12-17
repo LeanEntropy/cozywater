@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import { PatchInputs, patchSettings, step } from "../src/core/interactive.ts";
+import { InteractiveField as ComputeField } from "../src/tsl/interactive.ts";
 import { InteractiveField } from "../src/webgl2/interactive.ts";
 
 test("interactive tiers opt out on Low and respect the 2D CFL bound", () => {
@@ -96,4 +97,28 @@ test("failed patch pass restores the host target, face, mip and XR", () => {
   assert.deepEqual(calls.at(-1), [null, 3, 1]);
   assert(renderer.xr.enabled);
   field.dispose();
+});
+
+test("WebGPU ping-pong uses one dispatch per tick and releases both passes and textures", () => {
+  const inputs = new PatchInputs({ follow: () => ({ x: 0, z: 0 }) }, "medium");
+  const field = new ComputeField(inputs, { x0: -5, z0: -5, sizeX: 10, sizeZ: 10 }, { value: null });
+  const passes = [];
+  const renderer = { compute: (pass) => passes.push(pass) };
+  const a = field.read;
+  field.update(renderer, step / 2);
+  assert.equal(passes.length, 0);
+  field.update(renderer, step / 2);
+  const b = field.read;
+  assert.notEqual(a, b);
+  field.update(renderer, 3 * step);
+  assert.equal(field.read, a);
+  assert.equal(passes.length, 4);
+  assert.equal(passes[0], passes[2]);
+  assert.equal(passes[1], passes[3]);
+  assert.notEqual(passes[0], passes[1]);
+  let disposed = 0;
+  for (const resource of [a, b, passes[0], passes[1]])
+    resource.addEventListener("dispose", () => disposed++);
+  field.dispose();
+  assert.equal(disposed, 4);
 });
