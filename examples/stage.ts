@@ -48,7 +48,8 @@ export async function stage(
   document.body.append(renderer.domElement);
   document.body.classList.toggle("clean", params.has("clean"));
   for (const link of document.links)
-    if (link.textContent?.toLowerCase() === preset) link.setAttribute("aria-current", "page");
+    if (!document.querySelector("nav [aria-current]") && link.textContent?.toLowerCase() === preset)
+      link.setAttribute("aria-current", "page");
   const heading = document.querySelector("h1");
   if (!heading) throw Error("Missing heading");
   heading.textContent = title;
@@ -137,11 +138,13 @@ export async function stage(
   }
   await resize();
   window.addEventListener("resize", resize);
+  const onTier = new Set<(tier: Tier) => void>();
   quality.onchange = async () => {
     tier = quality.value.toLowerCase() as Tier;
     quality.disabled = true;
     try {
       await resize();
+      for (const listener of onTier) listener(tier);
     } finally {
       quality.disabled = false;
     }
@@ -197,5 +200,15 @@ export async function stage(
       if (gl && webgl) bench.finishCold?.(gl, last);
     }
   }
-  return { scene, water, start };
+  return {
+    params,
+    scene,
+    water,
+    start,
+    camera,
+    controls,
+    tier,
+    onTier,
+    canvas: renderer.domElement,
+  };
 }

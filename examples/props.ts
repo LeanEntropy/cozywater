@@ -85,8 +85,9 @@ export async function bank(
   water: Pick<Water, "sample" | "heightAt" | "addWakeSource" | "addObstacle"> &
     Partial<Pick<Water, "applySwash"> & Pick<GPUWater, "applyShore">>,
   height: (x: number, z: number) => number,
+  segments = 300,
 ) {
-  const g = new T.PlaneGeometry(80, 80, 300, 300).rotateX(-Math.PI / 2);
+  const g = new T.PlaneGeometry(80, 80, segments, segments).rotateX(-Math.PI / 2);
   const p = g.attributes.position;
   const sand = new T.Color(0xf1bf80);
   const colors = new T.BufferAttribute(new Float32Array(p.count * 3), 3);

@@ -371,7 +371,7 @@ void main() {
   vec4 localWave=nearField(vWorld.xz);
   wk=mix(wk,vec3(0.),localWave.w);
   wk.xy+=localWave.yz;
-  wk.z+=smoothstep(.09,.35,length(localWave.yz));
+  wk.z+=smoothstep(.025,.16,length(localWave.yz));
 #endif
   slope += wk.xy+bankNormal*crest*.12;
 #ifdef WK_FRAG_SWELL

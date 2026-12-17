@@ -114,3 +114,11 @@ body.clean header,
 body.clean footer {
   display: none;
 }
+.wade aside {
+  flex-wrap: wrap;
+  border-radius: 20px;
+}
+.wade button[aria-pressed="true"] {
+  background: #ffedbb;
+  color: #203a3f;
+}

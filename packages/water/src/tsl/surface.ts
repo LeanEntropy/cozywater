@@ -258,7 +258,7 @@ export function surface(
       const local = patch.sample(p);
       wk = wk
         .mul(local.w.oneMinus())
-        .add(vec3(local.yz, smoothstep(0.09, 0.35, local.yz.length())));
+        .add(vec3(local.yz, smoothstep(0.025, 0.16, local.yz.length())));
     }
     const slope = mix(
       layer(0),
