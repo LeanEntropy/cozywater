@@ -159,13 +159,41 @@ export const BED_GLSL = /* glsl */ `
     // Reconstruct metres below the displaced surface along the camera ray.
     // Offset the lookup by the moving normal, rejecting above-water silhouettes.
     float hit = depth;
+    vec2 receiver=vWorld.xz-V.xz*depth/max(.3,V.y);
     float sceneWeight = 0.;
     vec3 sceneLit = vec3(0.);
     if (shoreClip.x > 0. && dist < 60.) {
       ivec2 pixel = ivec2(gl_FragCoord.xy);
       float vertical = max(V.y,.01)*dist/surfaceZ;
       float gap = opaqueGap*vertical;
+#ifdef CW_SPECTRAL
+      if (gap >= -.003 && gap < min(depth,2.5)) {
+#else
       if (gap >= -.003 && gap < min(depth,1.5)) {
+#endif
+#ifdef CW_BENT
+        // Project a Snell ray to the local horizontal receiver. Dampen
+        // parallax where the screen cannot supply the hidden background.
+        vec3 ray=refract(-V,n,.75);
+        vec3 delta=ray/max(.2,-ray.y)+V/max(.2,V.y);
+        vec3 flatRay=refract(-V,vec3(0.,1.,0.),.75);
+        vec3 wobble=ray/max(.2,-ray.y)-flatRay/max(.2,-flatRay.y);
+        receiver=vWorld.xz-V.xz*gap/max(.01,V.y);
+        vec3 candidate=vec3(receiver.x,vWorld.y-gap,receiver.y)+(delta*.38+wobble*2.8)*gap;
+        vec4 clip=projectionMatrix*viewMatrix*vec4(candidate,1.);
+        vec2 uv=.5+.5*clip.xy/max(.001,clip.w);
+        ivec2 size=textureSize(tShoreDepth,0);
+        ivec2 sampleAt=ivec2(uv*vec2(size));
+        if(all(greaterThan(uv,vec2(0.)))&&all(lessThan(uv,vec2(1.)))){
+          vec3 fromEye=(candidate-cameraPosition)*opaqueZ(sampleAt)/clip.w;
+          float below=vWorld.y-cameraPosition.y-fromEye.y;
+          if(below>0. && below<depth && abs(below-gap)<.28){
+            pixel=sampleAt;
+            gap=below;
+            receiver=cameraPosition.xz+fromEye.xz;
+          }
+        }
+#else
         vec2 tilt = (viewMatrix * vec4(n.x,0.,n.z,0.)).xy;
         ivec2 size = textureSize(tShoreDepth,0);
         vec2 shift = clamp(tilt*uBedC.x*float(size.y)*max(gap,0.)/surfaceZ,vec2(-5.),vec2(5.));
@@ -179,6 +207,8 @@ export const BED_GLSL = /* glsl */ `
             pixel = offset;
           }
         }
+        receiver=vWorld.xz-V.xz*gap/max(.01,V.y);
+#endif
         // Fade into the procedural texture at the mapped terrain and at distance.
         sceneWeight = smoothstep(0.,.08,depth-gap)*(1.-smoothstep(45.,60.,dist));
         hit = mix(depth,max(0.,gap),sceneWeight);
@@ -193,6 +223,13 @@ export const BED_GLSL = /* glsl */ `
       vec3 bedCol = texture2D(tBed, (bedXZ + n.xz*.42) * uBedA.x).rgb * uBedTint + uBedAdd;
       float bedSun = max(L.y, 0.0) * sunVis;
       vec3 bedLit = bedCol * (uBodyLight * 0.9 + uSunColor * bedSun * 0.22) * uBedA.y;
+#if defined(CW_TILE) || defined(CW_FOCUS)
+      vec2 lightUV=receiver+L.xz*hit*.67;
+      float gain=poolLight(lightUV,t,hit)*bedSun*smoothstep(.02,.22,hit)*(1.-smoothstep(12.,40.,dist));
+      vec3 caustic=1.+gain*uSunColor*.85;
+      bedLit*=caustic;
+      sceneLit*=caustic;
+#else
       if (uBedB.w > 0.001) {
         float bedFar = 1.0 - smoothstep(25.0, 60.0, dist);
         if (bedFar > 0.0) {
@@ -202,12 +239,21 @@ export const BED_GLSL = /* glsl */ `
           bedLit += bedCol * uSunColor * (ca * uBedB.w * bedSun * bedFar * (1.0 - smoothstep(0.6, 3.0, depth) * 0.7));
         }
       }
+#endif
+#ifdef CW_SPECTRAL
+      vec3 pass=exp(-vec3(1.48,.74,.62)*hit*uAbsorb*(1.+1./cosT))*(1.-smoothstep(.65,2.5,hit));
+      vec3 scatter=mix(uShallow,uDeep,smoothstep(.25,2.45,hit))*uBodyLight;
+      scatter=mix(scatter,body,smoothstep(1.6,2.5,hit));
+      vec3 bedUnder=mix(scatter,mix(bedLit,sceneLit,sceneWeight)*1.38,pass);
+      float mirror=.075+.925*pow(1.-ndv,5.);
+#else
       vec3 bedUnder = mix(body, mix(bedLit,sceneLit,sceneWeight), bedT);
       // Clear littoral water reveals cobbles, preserving the grazing horizon.
       float clear = (1.0-smoothstep(1.45,2.65,hit))*smoothstep(.045,.28,V.y)
                   * (1.0-smoothstep(.65,1.1,uBedA.z));
       float mirror = F * (1.0-.88*clear);
       bedUnder=mix(bedUnder,bedUnder*vec3(.57,1.18,1.07)+body*.22,clear);
+#endif
       vec3 bedWater = mix(bedUnder,refl,mirror);
       water = mix(water, bedWater, bedK);
       a = mix(a, 1.0, bedK);

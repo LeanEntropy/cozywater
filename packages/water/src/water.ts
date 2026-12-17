@@ -31,6 +31,13 @@ import type { WaterEnv } from "./webgl2/waterMaterial.js";
 export interface WaterOptions extends HostOptions {
   renderer: T.WebGLRenderer;
   fogChunk?: string;
+  /** Experimental WebGL2 optics. All features default to off. */
+  optics?: {
+    bentRay?: boolean;
+    caustics?: "jacobian" | "tile";
+    fineGlitter?: boolean;
+    spectral?: boolean;
+  };
 }
 export class Water extends WaterRenderer implements WaterBackend {
   readonly look: Preset;
@@ -80,6 +87,12 @@ export class Water extends WaterRenderer implements WaterBackend {
     this.environment = host.environment === "auto" ? {} : (host.environment ?? {});
     const mat = this.mesh.material;
     mat.fragmentShader = `#define CW_CONTROLS 1\n${mat.fragmentShader}`;
+    const optics = host.optics;
+    if (optics?.bentRay) mat.defines.CW_BENT = 1;
+    if (optics?.caustics === "jacobian") mat.defines.CW_FOCUS = 1;
+    if (optics?.caustics === "tile") mat.defines.CW_TILE = 1;
+    if (optics?.fineGlitter) mat.defines.CW_FINE = 1;
+    if (optics?.spectral) mat.defines.CW_SPECTRAL = 1;
     mat.level = this.reflection.level = level;
     mat.defaultDepth = MAP_DEPTH_RANGE;
     const shared = { cwWave: this.wave, cwFilm: this.film, cwSheet: this.sheet };

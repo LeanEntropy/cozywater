@@ -823,3 +823,20 @@ test("Both renderers share the same samples, preset transitions, shore bakes and
     for(const w of pair){w.dispose();assert.equal(w.mesh.parent,null);assert.throws(()=>w.update(0),/disposed/);}
   }
 });
+
+test("optional shallow optics survive tier changes and stay off by default", async () => {
+  for (const caustics of [undefined, "tile", "jacobian"]) {
+    const optics = caustics && { bentRay: true, caustics, fineGlitter: true, spectral: true };
+    const water = new cw.Water({ ...waterHost(), optics });
+    await water.ready;
+    for (const quality of ["low", "medium", "ultra"]) {
+      await water.setQuality(quality);
+      const d = water.mesh.material.defines;
+      for (const key of ["CW_BENT", "CW_FINE", "CW_SPECTRAL"])
+        assert.equal(Boolean(d[key]), Boolean(optics));
+      assert.equal(Boolean(d.CW_TILE), caustics === "tile");
+      assert.equal(Boolean(d.CW_FOCUS), caustics === "jacobian");
+    }
+    water.dispose();
+  }
+});

@@ -36,6 +36,14 @@ const water = new Water({
   bounds: { size: 64 },
   quality: cinema ? "ultra" : "medium",
   preset: "pond",
+  optics: params.has("off")
+    ? {}
+    : {
+        bentRay: true,
+        ...(params.has("ray") ? {} : { caustics: params.has("jacobian") ? "jacobian" : "tile" }),
+        fineGlitter: !params.has("ray") && !params.has("focus"),
+        spectral: !params.has("ray") && !params.has("focus") && !params.has("fine"),
+      },
   shore: {
     source: { heightmap: (x, z) => floor(x, z) - 0.35 },
     ramp: { sheet: "#6adab5", shallow: "#099bac", deep: "#002753", shelf: 1.3 },
@@ -46,7 +54,7 @@ await water.ready;
 water.setPreset({
   calm: 0.742,
   glitter: 0.045,
-  deep: "#003557",
+  deep: params.has("off") ? "#003557" : "#005487",
   shallow: "#00aca0",
   absorb: 0.54,
   shoreFoam: 0,
@@ -84,7 +92,8 @@ function draw(dt: number) {
   renderer.setRenderTarget(null);
   present.render(renderer);
 }
-if (params.has("probe")) Object.assign(window, { shallows: { renderer, draw } });
+if (params.has("probe"))
+  Object.assign(window, { shallows: { renderer, draw, material: water.mesh.material } });
 else {
   let last = performance.now();
   renderer.setAnimationLoop((now) => {

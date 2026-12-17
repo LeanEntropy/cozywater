@@ -148,6 +148,30 @@ uniform highp sampler2D tShoreDepth;
 uniform vec2 shoreClip;
 uniform bool useDepthFoam;
 uniform sampler2D tSubmerged;
+#ifdef CW_BENT
+uniform mat4 projectionMatrix;
+#endif
+#if defined(CW_TILE) || defined(CW_FOCUS)
+vec2 lensSlope(vec2 p,float time){
+  return textureLod(tRipple,p/6.+vec2(.024,-.019)*time,1.).rg
+    +textureLod(tRipple,p/4.2+vec2(-.018,.013)*time,1.).rg-1.;
+}
+float poolLight(vec2 p,float time,float h){
+#ifdef CW_FOCUS
+  // Finite differences in metres avoid derivatives across depth breaks.
+  vec2 dx=vec2(.035,0.);
+  vec2 a=lensSlope(p+dx,time)-lensSlope(p-dx,time);
+  vec2 b=lensSlope(p+dx.yx,time)-lensSlope(p-dx.yx,time);
+  float area=determinant(mat2(1.)+mat2(a,b)*min(h,1.)*3.);
+  return 1./(.14+abs(area));
+#else
+  vec2 q=p*1.95+.21*lensSlope(p,time);
+  float a=textureLod(tRipple,q/5.2+vec2(.012,-.009)*time,0.).b;
+  float b=textureLod(tRipple,q/3.9+vec2(-.021,.016)*time,0.).a;
+  return 4.*exp(-39.*abs(a-b));
+#endif
+}
+#endif
 
 float opaqueZ(ivec2 pixel) {
   float z=texelFetch(tShoreDepth,pixel,0).r;
@@ -383,6 +407,10 @@ void main() {
 #endif
   vec3 nS = normalize(nSw);
   vec3 n = normalize(nS + vec3(-slope.x, 0.0, -slope.y));
+#ifdef CW_FINE
+  vec2 detail = rip(vWorld.xz/1.7+vec2(.033,-.027)*t);
+  n=normalize(n+vec3(detail.x,0.,detail.y)*.038*(1.-smoothstep(.008,.06,fp)));
+#endif
   // roughness 0..1: the ripple that is there, whether the pixel still resolves it or not (far
   // water keeps its rough look when the ripple mips have gone flat: no far-field mirror)
   float rough = clamp(rippleAmt + rainK * 0.5 + length(wk.xy) * 2.0, 0.0, 1.0);
@@ -454,6 +482,16 @@ void main() {
     glit = uSunColor * spec * uGlitter * roughG * sunVis * smoothstep(-0.02, 0.05, L.y);
   }
 
+#ifdef CW_FINE
+  // Broaden the GGX disc by normal variance within the pixel.
+  vec3 hx=dFdx(n), hy=dFdy(n);
+  float width2=.00024+.45*(dot(hx,hx)+dot(hy,hy));
+  vec3 halfDir=normalize(L+V+vec3(0.,1e-6,0.));
+  float nh=max(dot(n,halfDir),0.);
+  float dGGX=1.+(width2-1.)*nh*nh;
+  float lobe=width2/(3.14159*dGGX*dGGX);
+  glit=uSunColor*uGlitter*sunVis*min(18.,.024*lobe)*smoothstep(0.,.1,L.y);
+#endif
   // --- composite (straight alpha)
   vec3 water = (1.0 - F) * (1.0 - T) * body + F * refl;
   water += uSkyHorizon * rainE * 0.12;
@@ -710,7 +748,12 @@ vec3 airLight(vec3 fog,vec3 viewDir,vec3 lightDir){return fog;}`,
   setDetail(d: WaterDetail): void {
     if (d === this.detail) return;
     this.detail = d;
-    this.defines = d === "full" ? { WK_FRAG_SWELL: 1, WK_SCATTER: 1, WK_FOAM2: 1 } : {};
+    const defines = { ...this.defines };
+    for (const name of ["WK_FRAG_SWELL", "WK_SCATTER", "WK_FOAM2"]) {
+      if (d === "full") defines[name] = 1;
+      else delete defines[name];
+    }
+    this.defines = defines;
     this.needsUpdate = true;
   }
   detail: WaterDetail = "low";
