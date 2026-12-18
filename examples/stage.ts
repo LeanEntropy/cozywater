@@ -15,7 +15,7 @@ export async function stage(
 ) {
   const host = await prepare(title, caption, eye, target, !!shore);
   const { renderer, scene, camera, tier } = host;
-  const options: Omit<WaterOptions, "renderer"> = {
+  const options: Omit<WaterOptions, "renderer" | "optics"> = {
     scene,
     camera,
     bounds: { size: 128 },

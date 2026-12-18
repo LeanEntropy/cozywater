@@ -44,6 +44,7 @@ function bakeBody(b: WaterBody, rect: MapRect, density: number) {
     swellAmp: () => b.swellAmp(),
     ...(b.swellFade ? { swellFade: b.swellFade.bind(b) } : {}),
     ...(b.swellWaves ? { swellWaves: b.swellWaves.bind(b) } : {}),
+    ...(b.windWaves ? { windWaves: b.windWaves.bind(b) } : {}),
   };
   return {
     map,
@@ -110,6 +111,7 @@ export class BodyLayers {
         uWaveB: { value: waves.b },
         uSwellAmp: { value: 0 },
         uSwellFade: { value: new T.Vector2() },
+        uWindWaves: { value: new T.Vector4(1, 0, 0, 0) },
         uFlowSpeed: { value: 0 },
         uFlow: { value: new T.Vector2() },
         uFlowOn: { value: 0 },
@@ -176,6 +178,10 @@ export class BodyLayers {
     for (const l of this.layers.values()) Object.assign(l.mesh.material.uniforms, uniforms);
     this.refresh();
   }
+  /** Follow the root after a tier change replaced its grid. */
+  setGeometry(geometry: T.BufferGeometry) {
+    for (const layer of this.layers.values()) layer.mesh.geometry = geometry;
+  }
   setPatch(defines: T.ShaderMaterial["defines"], surface?: Record<string, T.IUniform>) {
     const apply = (mat: T.ShaderMaterial) => {
       mat.defines = defines;
@@ -199,6 +205,9 @@ export class BodyLayers {
       const u = mat.uniforms;
       if (u.uSwellAmp) u.uSwellAmp.value = body.swellAmp();
       if (u.uSwellFade) u.uSwellFade.value.set(...(body.swellFade?.() ?? [1.5, 8]));
+      const wind = body.windWaves?.();
+      const r = T.MathUtils.degToRad(wind?.dirDeg ?? 0);
+      u.uWindWaves?.value.set(Math.cos(r), Math.sin(r), wind?.amp ?? 0, wind?.shelter ?? 0);
       if (u.uFlowSpeed) u.uFlowSpeed.value = body.flowSpeed();
       if (u.uFlowOn) u.uFlowOn.value = Number(body.flowSpeed() > 0.001);
     }

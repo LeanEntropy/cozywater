@@ -39,7 +39,7 @@ import { makeFoamTexture, makeRippleTexture } from "./textures.js";
 
 // Keep shader constants after texture initialization for deterministic host bundles.
 
-import { MAP_SAMPLE_GLSL, SWELL_GLSL } from "../shaders/surface.glsl.js";
+import { MAP_SAMPLE_GLSL, SWELL_GLSL, WIND_WAVES_GLSL } from "../shaders/surface.glsl.js";
 
 const interactive = /* glsl */ `
 #ifdef CW_INTERACTIVE
@@ -60,6 +60,7 @@ uniform float uTime;
 uniform float uLevel;
 uniform float uSwellAmp;
 uniform vec2 uSwellFade;    // depths (m) between which the swell fades in (CPU twin: waterAt)
+uniform vec2 uGrid;         // surface grid: least step (m), step per metre from the camera
 uniform mat4 uReflMatrix;
 varying vec3 vWorld;
 varying vec4 vRefl;
@@ -71,6 +72,7 @@ varying vec3 vFlowSun;      // flow (unit-scaled) xy, sun visibility z: per vert
 
 ${MAP_SAMPLE_GLSL}
 ${SWELL_GLSL}
+${WIND_WAVES_GLSL}
 void main() {
   vec3 p = (modelMatrix * vec4(position, 1.0)).xyz;
   p.y = uLevel;
@@ -86,6 +88,13 @@ void main() {
   if (amp > 0.0) {
     vec3 disp = swellDisp(xz, amp, length(xz - cameraPosition.xz), n);
     p += disp;
+  }
+  // wind waves: real height where the grid can carry them (CPU twin: waterAt)
+  float windAmp = uWindWaves.z * windShelter(depth);
+  if (windAmp > 0.0) {
+    vec2 ws;
+    p.y += windWaves(p.xz, windAmp, max(uGrid.x, length(position.xz) * uGrid.y), ws);
+    n.xz -= ws;
   }
 #ifdef CW_INTERACTIVE
   p.y += nearField(p.xz).x;
@@ -114,6 +123,7 @@ uniform bool showWake;
 ${fogChunk}
 ${interactive}
 uniform float uTime;
+${WIND_WAVES_GLSL}
 uniform float uLevel;
 uniform sampler2D tRipple;
 ${shoreline}
@@ -122,7 +132,7 @@ uniform vec2 contactOrigin;
 #ifdef CW_CONTROLS
 uniform vec3 cwFoam;
 #endif
-uniform sampler2D tFoam;        // RG: foam lace, foam body (textures.ts makeFoamTexture)
+uniform sampler2D tFoam;        // RGB: clusters, body, bubbles (textures.ts makeFoamTexture)
 uniform sampler2D tRefl;
 uniform float uReflSource;    // 1 planar, 0 analytic sky only
 uniform vec3 uDeep;
@@ -192,6 +202,9 @@ uniform vec3 uSkyHorizon;
 uniform vec3 uFogColor;
 uniform float uFogDensity;
 uniform float uRain;
+#ifdef CW_LAMPS
+uniform vec3 uLampPos[CW_LAMPS], uLampColor[CW_LAMPS];
+#endif
 uniform vec3 uGlowColor;
 uniform float uWakeGlow;
 uniform sampler2D tWake;       // the wake / interaction field
@@ -269,20 +282,23 @@ vec3 rainRings(vec2 xz, float t) {
   vec3 s = vec3(0.0);
   for (int l = 0; l < 2; l++) {
     float fl = float(l);
-    vec2 g = xz / 0.85 + fl * vec2(0.37, 0.61);
+    vec2 g = xz / (0.43 + fl * 0.11) + fl * vec2(0.37, 0.61);
     vec2 id = floor(g);
     vec2 f = fract(g) - 0.5;
     // one hash per cell (centre jitter and phase derived from it): rain is ALU-bound
     float r1 = h12(id + fl * 17.0);
-    vec2 c = (fract(vec2(r1 * 13.7, r1 * 71.3)) - 0.5) * 0.5;
-    float ph = fract(t * 0.85 + r1);
+    float cycle = t * (0.81 + 0.45 * r1) + r1;
+    vec2 shift = floor(cycle) * vec2(.618, .414);
+    vec2 c = (fract(vec2(r1 * 13.7, r1 * 71.3) + shift) - 0.5) * 0.32;
+    float ph = fract(cycle);
     vec2 d = f - c;
     float r = length(d);
-    float R = ph * 0.42;
-    float env = (1.0 - ph) * (1.0 - ph) * smoothstep(0.5, 0.35, r);
-    float x = (r - R) / 0.12;
+    // Fade the trailing wave before the cell edge, including the centre jitter.
+    float R = ph * 0.36;
+    float env = smoothstep(0., .07, ph) * (1.0 - ph * ph) * (1.0 - smoothstep(0.27, 0.34, r));
+    float x = (r - R) / 0.15;
     float bump = max(0.0, 1.0 - x * x);
-    float ring = sin((r - R) * 55.0) * bump * bump;
+    float ring = sin((r - R) * 74.0) * bump * bump;
     s.xy += d / max(r, 1e-3) * ring * env;
     s.z += abs(ring) * env;
   }
@@ -340,7 +356,7 @@ void main() {
     ph=fract(wave.x+sqrt(max(0.,sd))*cwFilm.z+.08);
 #endif
     nearBank*=wave.y;
-    crest=smoothstep(0.,.08,ph)*(1.-smoothstep(.08,.30,ph))*nearBank;
+    crest=smoothstep(0.,.08,ph)*(1.-smoothstep(.08,.30,ph))*nearBank*shoreStrength;
 #ifdef CW_CONTROLS
     crest*=cwWave.w;
 #endif
@@ -383,7 +399,7 @@ void main() {
   float rainK = uRain * (1.0 - smoothstep(35.0, 70.0, dist));
   if (rainK > 0.001) {
     vec3 rr = rainRings(vWorld.xz, t);
-    slope += rr.xy * rainK * 0.6;
+    slope += rr.xy * rainK * 0.19;
     rainE = rr.z * rainK;
   }
 #ifdef WK_DEBUG_NOWAKE
@@ -405,6 +421,15 @@ void main() {
   wk.z+=.26*smoothstep(.12,.35,steep)*smoothstep(.006,.055,localWave.x);
 #endif
   slope += wk.xy+bankNormal*crest*.12;
+#ifdef WK_FRAG_SWELL
+  // the wind waves the vertex stage raised, lit per pixel (the low tier lights them per vertex)
+  float windAmp = uWindWaves.z * windShelter(depth);
+  if (windAmp > 0.0) {
+    vec2 ws;
+    windWaves(vWorld.xz, windAmp, fp, ws);
+    slope += ws;
+  }
+#endif
 #ifdef WK_FRAG_SWELL
   vec3 nSw = swellNormal(vXZ0, uSwellAmp * smoothstep(uSwellFade.x, uSwellFade.y, depth) * 1.5, fp);
 #else
@@ -439,12 +464,20 @@ void main() {
     vec2 tilt = n.xz - nS.xz * 0.5;
     float tSide = dot(tilt, vec2(-fw.y, fw.x));
     float tView = dot(tilt, fw);
-    ruv += vec2(tSide * (0.25 + 0.75 * V.y), tView) * uDistort * 0.42;
+    vec2 bend = vec2(tSide * (0.25 + 0.75 * V.y), tView) * uDistort * 0.42;
+#ifdef CW_SPECTRAL
+    // The derivative of the displaced coordinate spikes across a crest. Filter
+    // from the flat footprint so a narrow reflection survives those crossings.
+    float spread=exp2(.45*uReflBlur+rough+1.6*pawMask*uMirror);
+    refl=textureGrad(tRefl,clamp(ruv+bend*.44,.002,.998),
+                     dFdx(ruv)*spread,dFdy(ruv)*spread).rgb;
+#else
+    ruv += bend;
     ruv = clamp(ruv, 0.002, 0.998);
     refl = texture2D(tRefl, ruv, uReflBlur + 1.6 * pawMask * uMirror + 3.0 * rough).rgb;
+#endif
   } else {
-    R.y = abs(R.y);
-    refl = skyAnalytic(R);
+    refl = skyAnalytic(vec3(R.x, abs(R.y), R.z));
   }
   // a cat's paw scatters the mirror into open sky: a lighter, sky-coloured shimmer, not a hole
   // in the reflection that shows the dark body
@@ -497,11 +530,31 @@ void main() {
   float lobe=width2/(3.14159*dGGX*dGGX);
   glit=uSunColor*uGlitter*sunVis*min(18.,.024*lobe)*smoothstep(0.,.1,L.y);
 #endif
+#ifdef CW_LAMPS
+  // Resolve a narrow cross-view lobe and broader vertical scatter on rough water.
+  vec2 across = vec2(-V.z,V.x);
+  float grain = texture2D(tRipple,vWorld.xz/1.35+t*.012).g;
+  float facet = mix(1.,.09+1.55*smoothstep(.41,.61,grain),rough);
+  for (int i=0; i<CW_LAMPS; i++) {
+    vec3 ray = uLampPos[i] - vWorld;
+    float d2 = max(.001, dot(ray,ray));
+    // At grazing angles a single resolved swell normal can turn a whole
+    // crest dark. Average its tilt toward the mean plane for rough water,
+    // retaining fine moving facets and the real light's azimuth.
+    vec3 meanRay = vec3(-V.x,V.y,-V.z);
+    vec3 error = ray * inversesqrt(d2) - mix(R,meanRay,.59*rough);
+    float spread = mix(.025,.18,rough);
+    float offAxis = dot(ray.xz * inversesqrt(d2), across);
+    float weight = facet * exp(-offAxis*offAxis*mix(320.,935.,rough) - dot(error.xz,error.xz)*mix(670.,195.,rough) - error.y*error.y/(spread*spread));
+    glit += uLampColor[i] * weight * (18./(8.+d2)) * smoothstep(0.,.2,ray.y);
+  }
+#endif
   // --- composite (straight alpha)
   vec3 water = (1.0 - F) * (1.0 - T) * body + F * refl;
-  water += uSkyHorizon * rainE * 0.12;
   float a = F + (1.0 - F) * (1.0 - T);
   ${BED_GLSL}
+  // Droplets catch the sky above the refracted bed, including opaque beds.
+  water = mix(water, uSkyHorizon, min(1., rainE * .30));
   if(sd<12.){
     float shelf=smoothstep(shoreCycle.z-.7,shoreCycle.z+.55,max(depth,sd*.41));
     vec3 tint=mix(uShallow*vec3(.55,1.28,1.08),uDeep*vec3(.8,.92,1.12),shelf)*shoreLight;
@@ -513,7 +566,11 @@ void main() {
     water+=uShallow*uBodyLight*crest*.15;
     float join=(1.-smoothstep(0.,.85,sd))*(1.-smoothstep(36.,84.,dist));
     vec3 foot=mix(swashBody(uShallow),refl,.012+.18*pow(1.-clamp(V.y,0.,1.),4.));
+#ifdef CW_SAND
+    water=mix(water,foot,join*.12);
+#else
     water=mix(water,foot,join*.89);
+#endif
   }
   float shore = smoothstep(0.0, 0.15, depth);
   // wake: a faint lift by day, the sea-glow at night
@@ -532,8 +589,12 @@ void main() {
   // Steeper ripples catch the sky even where the flat surface transmits the bed.
   float facing=dot(localWave.yz,V.xz);
   float breakup=texture2D(tRipple,vWorld.xz/1.65+t*.012).b;
-  float catchLight=smoothstep(.036,.19,facing)*smoothstep(.19,.72,breakup);
-  water=mix(water,uSkyHorizon,catchLight*.18);
+  // Only a narrow strip on the sky-facing flank catches a highlight.
+  float band=abs(localWave.x);
+  float edge=.00125+fwidth(band);
+  float catchLight=smoothstep(.004,.033,facing)*smoothstep(.18,.67,breakup)
+                   *(1.-smoothstep(0.,edge,band));
+  water=mix(water,uSkyHorizon,catchLight*.84);
 #endif
   water*=1.+focus/(1.+abs(focus)*1.65)*(.55+.45*sunVis);
 #endif
@@ -551,9 +612,12 @@ void main() {
   if(edgeDist<.5) contact=texture2D(tContact,contactUV).r*(1.-smoothstep(.38,.49,edgeDist));
   if(useDepthFoam && shoreClip.x>0. && dist<55.){
     float gap=opaqueGap;
-    contact=max(contact,.68*step(-.002,gap)*(1.-smoothstep(.015,.28,gap))*(1.-smoothstep(35.,55.,dist)));
+    // At the tideline the depth buffer sees the sand itself. Fade that
+    // proxy out over the shelf, leaving explicit obstacle rings intact.
+    float objectMask=max(smoothstep(.3,.9,sd),smoothstep(.035,.12,depth));
+    contact=max(contact,objectMask*.68*step(-.002,gap)*(1.-smoothstep(.015,.28,gap))*(1.-smoothstep(35.,55.,dist)));
   }
-  float shoreBand=max(lip*(.19+.31*nearBank),crest*.65)*(1.-smoothstep(24.,85.,dist));
+  float shoreBand=shoreStrength*max(lip*(.19+.31*nearBank),crest*.65)*(1.-smoothstep(24.,85.,dist));
 
   float spd = length(flow);
   float riffle = smoothstep(0.35, 1.0, spd) * (1.0 - smoothstep(0.12, 0.9, depth));
@@ -575,7 +639,7 @@ void main() {
     fm = fm * 0.6 + fineFoam.gr * 0.4;
     bubbles = max(bubbles, fineFoam.b * .78);
 #endif
-    // erosion: thick foam shows its body, thin foam only the lace between the bubbles, none at 0
+    // erosion: thick foam shows its body, thin foam only scattered bubbles, none at 0
     float amt = clamp(wakeF + shoreBand * uShoreFoam * 0.8 + riffle * 0.8, 0.0, 1.0);
     float localFoam = smoothstep(0.,.06,wakeF);
     float body = mix(fm.g, sampleFoam.g, localFoam);
@@ -584,10 +648,14 @@ void main() {
     amt=pow(max(amt,.00001),cwFoam.y);
 #endif
     float pat = mix(fm.r, max(fm.r, fm.g), smoothstep(0.35, 0.9, amt));
-    // Keep cellular lace on the shore, never in the moving contact band.
+    // Use smaller bubbles in the moving contact band.
     pat = mix(pat, bubbles * (.55 + .37 * sampleFoam.g), localFoam);
     float foamK = smoothstep(0.88 - amt * 1.3, 1.26 - amt * 1.3, pat) * smoothstep(0.02, 0.1, amt);
     foamK = clamp(foamK * (0.5 + 0.35 * body), 0.0, 0.8) * foamFar;
+    // Keep the advancing film dominant. Riffles thin over deeper water,
+    // while the contact and wake masks retain their own falloff.
+    float fringe = max(lip, .68 * (1. - smoothstep(.04, .52, depth)));
+    foamK *= mix(.18 + .82 * fringe, 1., localFoam);
     vec3 foamCol = (uBodyLight * 0.95 + uSunColor * max(L.y, 0.0) * 0.22 * sunVis) * vec3(0.95, 0.97, 1.0);
     foamCol=mix(foamCol,shoreLight,smoothstep(0.,.2,contact+shoreBand));
     water = mix(water, foamCol * max(a, foamK), foamK);
@@ -606,7 +674,13 @@ void main() {
 
   // cozywater:afterColor
  if(showWake)col=vec3(abs(wk.xy),wk.z);
+#ifdef CW_SAND
+ // Only hosts with a continuous bank mesh can reveal real sand.
+ float filmAlpha=smoothstep(0.,.18,depth);
+ gl_FragColor=vec4(col,filmAlpha);
+#else
  gl_FragColor=vec4(col,1.);
+#endif
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
@@ -659,6 +733,8 @@ vec3 airLight(vec3 fog,vec3 viewDir,vec3 lightDir){return fog;}`,
         uSwellFade: { value: new THREE.Vector2(1.5, 8) },
         uWaveA: { value: sw.a },
         uWaveB: { value: sw.b },
+        uWindWaves: { value: new THREE.Vector4(1, 0, 0, 0) },
+        uGrid: { value: new THREE.Vector2(0.2, 0.0327) },
         uReflMatrix: { value: new THREE.Matrix4() },
         tMap: { value: null },
         uMapRect: { value: new THREE.Vector4(0, 0, 1, 1) },
@@ -763,6 +839,16 @@ vec3 airLight(vec3 fog,vec3 viewDir,vec3 lightDir){return fog;}`,
       a[i]?.copy(sw.a[i] as THREE.Vector4);
       b[i]?.copy(sw.b[i] as THREE.Vector4);
     }
+  }
+
+  /** the live wind waves: significant amplitude (m), wind direction, bank shelter. */
+  setWindWaves(amp: number, dirDeg: number, shelter: number): void {
+    const r = THREE.MathUtils.degToRad(dirDeg);
+    this.u<THREE.Vector4>("uWindWaves").value.set(Math.cos(r), Math.sin(r), amp, shelter);
+  }
+  /** the surface grid's spacing (grid.ts surfaceGrid stores it on the geometry). */
+  setGrid(geometry: THREE.BufferGeometry): void {
+    this.u<THREE.Vector2>("uGrid").value.fromArray(geometry.userData.spacing as [number, number]);
   }
 
   /** the shader variant (a recompile when it changes). */

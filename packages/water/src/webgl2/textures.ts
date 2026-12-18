@@ -63,13 +63,9 @@ function valueNoise(qx: number, qy: number, p: number, lat: Float32Array): numbe
 }
 
 /**
- * tFoam (RGBA8, 256 px, tileable, mipmapped), cellular foam.
- *   R = lace: the walls between Worley cells (10 across the tile) with a finer octave (23 across):
- *       what is left of foam as it thins.
- *   G = body: soft blobs (7 across) with small bubbles (31 across): where foam is still thick.
- *   B = rounded contact bubbles from distances to centres, independent of cell edges.
- * The water erodes R/G against the foam amount, so foam dissolves into lace instead of fading as a
- * flat white.
+ * Tileable mipmapped foam. R holds rounded clusters at two scales, G the
+ * softer underlying patches and B the smallest individual bubbles. Only
+ * distance to a centre contributes, so thinning foam cannot expose cell walls.
  */
 export function makeFoamTexture(): THREE.DataTexture {
   const N = 256;
@@ -83,14 +79,13 @@ export function makeFoamTexture(): THREE.DataTexture {
     for (let i = 0; i < pts.length; i++) pts[i] = rnd();
     return pts;
   };
-  /** [F1, F2] in cell units for a periodic jittered grid of p cells */
-  const worley = (u: number, v: number, p: number, pts: Float32Array): [number, number] => {
+  /** Nearest centre distance in cell units for a periodic jittered grid of p cells */
+  const worley = (u: number, v: number, p: number, pts: Float32Array): number => {
     const qx = u * p;
     const qy = v * p;
     const ix = Math.floor(qx);
     const iy = Math.floor(qy);
     let f1 = 9;
-    let f2 = 9;
     for (let dy = -1; dy <= 1; dy++)
       for (let dx = -1; dx <= 1; dx++) {
         const cx = (((ix + dx) % p) + p) % p;
@@ -99,12 +94,9 @@ export function makeFoamTexture(): THREE.DataTexture {
         const px = ix + dx + (pts[o] ?? 0.5);
         const py = iy + dy + (pts[o + 1] ?? 0.5);
         const d = (qx - px) ** 2 + (qy - py) ** 2;
-        if (d < f1) {
-          f2 = f1;
-          f1 = d;
-        } else if (d < f2) f2 = d;
+        f1 = Math.min(f1, d);
       }
-    return [Math.sqrt(f1), Math.sqrt(f2)];
+    return Math.sqrt(f1);
   };
   const sst = (a: number, b: number, x: number): number => {
     const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -123,13 +115,12 @@ export function makeFoamTexture(): THREE.DataTexture {
       const b = worley(u, v, 23, B);
       const c = worley(u, v, 7, C);
       const d = worley(u, v, 31, D);
-      const lace =
-        0.65 * (1 - sst(0.02, 0.22, a[1] - a[0])) + 0.35 * (1 - sst(0.03, 0.3, b[1] - b[0]));
-      const body = 0.7 * (1 - sst(0.15, 0.75, c[0])) + 0.3 * (1 - sst(0.1, 0.6, d[0]));
+      const clusters = Math.max(0.82 * (1 - sst(0.06, 0.36, a)), 1 - sst(0.08, 0.44, b));
+      const body = 0.7 * (1 - sst(0.15, 0.75, c)) + 0.3 * (1 - sst(0.1, 0.6, d));
       const o = (y * N + x) * 4;
-      data[o] = Math.round(Math.min(1, lace) * 255);
+      data[o] = Math.round(clusters * 255);
       data[o + 1] = Math.round(Math.min(1, body) * 255);
-      data[o + 2] = Math.round(255 * (1 - sst(0.09, 0.49, d[0])));
+      data[o + 2] = Math.round(255 * (1 - sst(0.09, 0.49, d)));
       data[o + 3] = 255;
     }
   const tex = new THREE.DataTexture(data, N, N, THREE.RGBAFormat, THREE.UnsignedByteType);

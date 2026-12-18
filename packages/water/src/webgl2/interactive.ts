@@ -1,6 +1,5 @@
 import * as T from "three";
 import { capacity, type PatchInputs, type PatchStep } from "../core/interactive.js";
-import { width } from "../core/rippleSamples.js";
 import type { MapRect } from "../core/waterMap.js";
 
 // RG = displacement and velocity per tick, BA = gradient for the surface.
@@ -114,9 +113,9 @@ export class InteractiveField {
       this.inputs.advance(dt, (s) => this.draw(renderer, s));
       // A sub-tick update may collect a skipped transfer without drawing.
       // Let presentation submit the copy instead of flushing mid-frame.
-      void this.inputs.samples?.request((offset) => {
+      void this.inputs.samples?.request((offset, width) => {
         renderer.setRenderTarget(this.read);
-        return this.readCentre(renderer.getContext() as WebGL2RenderingContext, offset);
+        return this.readCentre(renderer.getContext() as WebGL2RenderingContext, offset, width);
       });
     } finally {
       renderer.setRenderTarget(target, face, mip);
@@ -124,7 +123,7 @@ export class InteractiveField {
     }
   }
   private cancelRead?: () => void;
-  private async readCentre(gl: WebGL2RenderingContext, offset: number) {
+  private async readCentre(gl: WebGL2RenderingContext, offset: number, width: number) {
     const data = new Uint16Array(width * width * 4);
     const buffer = gl.createBuffer();
     if (!buffer) throw Error("No pixel buffer");

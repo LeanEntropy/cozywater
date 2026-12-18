@@ -2,12 +2,13 @@ import * as T from "three";
 import DistanceWorker from "../bake/distance.worker?worker&inline";
 import { type BakeOptions, loadWaterMaps } from "../bake/index.js";
 import type { WaterEnv } from "../webgl2/waterMaterial.js";
-import { deriveCalm } from "./params.js";
+
 import {
   blendPreset,
-  calmAt,
   type Preset,
   type PresetInput,
+  presetWaves,
+  presetWindWaves,
   type QualitySettings,
   quality,
   resolvePreset,
@@ -22,6 +23,7 @@ export interface ShoreOptions extends Omit<BakeOptions, "level" | "density"> {
   setPeriod?: number;
   variation?: number;
   swash?: false | { height?: number; lace?: boolean };
+  /** Rings from 0 to 1 control the incoming arc. Values up to 2 also wrap foam around obstacles as wind and swell increase. */
   foam?: false | { waterline?: number; rings?: number; streaks?: number; erosion?: number };
   ramp?: { sheet?: string; shallow?: string; deep?: string; shelf?: number };
 }
@@ -92,6 +94,8 @@ export class Simulation {
   readonly queries: WaterQueries;
   readonly bounds: MapRect;
   time = 0;
+  /** Wind waves of the current frame, shared by height queries and the surface shader. */
+  readonly wind = { amp: 0, dirDeg: 0, shelter: 0 };
   private transition?: { from: Preset; to: Preset; duration: number; elapsed: number } | undefined;
 
   constructor(readonly host: HostOptions) {
@@ -105,8 +109,9 @@ export class Simulation {
       priority: 0,
       level,
       flowSpeed: () => look.flowSpeed,
-      swellAmp: () => deriveCalm(calmAt(look, this.time)).swell * look.swell,
+      swellAmp: () => presetWaves(look, this.time).swell * look.swell,
       swellFade: () => [look.swellDepth * 0.1875, look.swellDepth],
+      windWaves: () => this.wind,
     });
     if (!mappedFlow(shore))
       queries.direction = () => {
@@ -147,6 +152,7 @@ export class Simulation {
     }
 
     this.queries.time = this.time;
+    Object.assign(this.wind, presetWindWaves(this.look, this.time));
     return true;
   }
 }

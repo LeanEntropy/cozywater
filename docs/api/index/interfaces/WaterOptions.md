@@ -72,9 +72,22 @@ Experimental WebGL2 optics. All features default to off.
 
 > `optional` **caustics?**: `"jacobian"` \| `"tile"`
 
+#### causticStrength?
+
+> `optional` **causticStrength?**: `number`
+
+Focused sunlight multiplier. Defaults to 1.
+
 #### fineGlitter?
 
 > `optional` **fineGlitter?**: `boolean`
+
+#### lamps?
+
+> `optional` **lamps?**: readonly `PointLight`[]
+
+Local glints from unobstructed point lights above water. Fixed list, live transforms,
+colour and intensity. Uses inverse-square falloff independent of diffuse light range.
 
 #### spectral?
 

@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
+import {
+  DirectionalLight,
+  PerspectiveCamera,
+  Scene,
+  Vector3,
+  WebGLCoordinateSystem,
+  WebGPUCoordinateSystem,
+} from "three";
 import { test } from "vitest";
-import { PerspectiveCamera, Vector3, WebGLCoordinateSystem, WebGPUCoordinateSystem } from "three";
 import { PlanarMirror } from "../src/tsl/reflection.ts";
 
 function eye() {
@@ -41,6 +48,12 @@ test("mirror respects layers and restores a nested target after an exception", (
   let target = initial,
     ended = 0;
   const mesh = { visible: true };
+  const scene = new Scene();
+  const sun = new DirectionalLight();
+  const still = new DirectionalLight();
+  sun.castShadow = still.castShadow = true;
+  still.shadow.autoUpdate = false;
+  scene.add(sun, still);
   const renderer = {
     getRenderTarget: () => target,
     getActiveCubeFace: () => 3,
@@ -52,11 +65,14 @@ test("mirror respects layers and restores a nested target after an exception", (
     },
     render() {
       assert.equal(mesh.visible, false);
+      // The main view owns the shadow maps: none is redrawn for the mirror.
+      assert.equal(sun.shadow.autoUpdate, false);
       throw Error("interrupt");
     },
   };
   const mirror = new PlanarMirror({
     renderer,
+    scene,
     camera: eye(),
     reflection: {
       layers: [3],
@@ -73,6 +89,7 @@ test("mirror respects layers and restores a nested target after an exception", (
     assert.equal(target, initial);
     assert.equal(mesh.visible, true);
     assert.equal(renderer.autoClear, false);
+    assert.deepEqual([sun.shadow.autoUpdate, still.shadow.autoUpdate], [true, false]);
   }
   assert.equal(ended, 2);
   mirror.target.dispose();

@@ -171,8 +171,9 @@ test("buoyancy is opt-in, single-flight and anchored to captured texel centres",
   data[4 * (8 * 16 + 7)] = 0x3400; // 0.25 at (-0.5, +0.5)
   samples.tick(0, 0);
   let release;
-  const pending = samples.request((offset) => {
+  const pending = samples.request((offset, width) => {
     assert.equal(offset, 88);
+    assert.equal(width, 16);
     return new Promise((resolve) => {
       release = resolve;
     });
@@ -196,7 +197,9 @@ test("buoyancy is opt-in, single-flight and anchored to captured texel centres",
 test("late, failed and disposed reads cannot revive ripple heights", async () => {
   const samples = new PatchInputs({ follow: () => ({ x: 0, z: 0 }), buoyancy: true }, "medium")
     .samples;
-  const grid = new Uint16Array(16 * 16 * 4).fill(0x3400);
+  // A 30 m patch at 192 texels reads 4 m around the centre: room for a raft's probes.
+  assert.equal(samples.width, 26);
+  const grid = new Uint16Array(samples.width ** 2 * 4).fill(0x3400);
   samples.tick(0, 0);
   const stale = samples.request(async () => grid);
   for (let i = 0; i < 6; i++) samples.tick(0, 0);
@@ -204,6 +207,7 @@ test("late, failed and disposed reads cannot revive ripple heights", async () =>
   assert.equal(samples.height(0, 0), 0);
   await samples.request(async () => grid);
   assert.equal(samples.height(0, 0), 0.25);
+  assert.equal(samples.height(1.5, -1.5), 0.25);
   assert.equal(samples.height(2, 0), 0);
   samples.tick(0, 0);
   await samples.request(async () => {

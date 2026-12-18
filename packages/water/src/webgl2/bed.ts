@@ -82,7 +82,9 @@ export function bedTexture(): THREE.Texture {
   const canvas =
     typeof document === "undefined" ? new OffscreenCanvas(N, N) : document.createElement("canvas");
   canvas.width = canvas.height = N;
-  const ctx = canvas.getContext("2d");
+  // One-time texture bake. Keep overlapping gradients stable across fresh
+  // loads before the renderer uploads the tile for a fixed-clock replay.
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) throw new Error("water bed: no 2d canvas");
   let seed = 128;
   const random = (): number => {
@@ -226,7 +228,7 @@ export const BED_GLSL = /* glsl */ `
 #if defined(CW_TILE) || defined(CW_FOCUS)
       vec2 lightUV=receiver+L.xz*hit*.67;
       float gain=poolLight(lightUV,t,hit)*(1.-smoothstep(.65,1.85,hit))*bedSun*smoothstep(.02,.22,hit)*(1.-smoothstep(12.,40.,dist));
-      vec3 caustic=1.+gain*uSunColor*1.18;
+      vec3 caustic=1.+gain*uSunColor*1.18*float(CW_CAUSTIC_STRENGTH);
       bedLit*=caustic;
       sceneLit*=caustic;
 #else
@@ -244,8 +246,17 @@ export const BED_GLSL = /* glsl */ `
       vec3 pass=exp(-vec3(1.48,.74,.62)*hit*uAbsorb*(1.+1./cosT))*(1.-smoothstep(.65,2.5,hit));
       vec3 scatter=mix(uShallow,uDeep,smoothstep(.25,2.45,hit))*uBodyLight;
       scatter=mix(scatter,body,smoothstep(1.6,2.5,hit));
-      vec3 bedUnder=mix(scatter,mix(bedLit,sceneLit,sceneWeight)*1.38,pass);
-      float mirror=.038+.962*pow(1.-ndv,5.);
+      // A dark receiver returns little bounced light. Keep direct highlights
+      // and the two-way colour loss while reducing the veil in those pockets.
+      vec3 receiverLight=mix(bedLit,sceneLit,sceneWeight)*1.38;
+      float bounce=smoothstep(.005,.23,dot(receiverLight,vec3(.21,.72,.07)));
+      vec3 bedUnder=mix(scatter*mix(.48,1.,bounce),receiverLight,pass);
+      // Respect the same artist reflection control as the open surface.
+      float mirror=clamp(uReflection*(.038+.962*pow(1.-ndv,5.)),0.,1.);
+      // Above unity, give dark objects extra contrast without increasing
+      // sky glare across the transparent shallows.
+      float shade=1.-smoothstep(.025,.25,dot(refl,vec3(.21,.72,.07)));
+      mirror+=shade*(1.-mirror)*.76*smoothstep(1.,3.,uReflection)*uReflSource;
 #else
       vec3 bedUnder = mix(body, mix(bedLit,sceneLit,sceneWeight), bedT);
       // Clear littoral water reveals cobbles, preserving the grazing horizon.

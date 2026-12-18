@@ -1,0 +1,31 @@
+import assert from "node:assert/strict";
+import { Group, PointLight } from "three";
+import { test } from "vitest";
+import { lampInputs } from "../src/core/lamps.ts";
+
+test("optional lamp highlights track world transforms and light state", () => {
+  assert.deepEqual(lampInputs(), []);
+  const post = new Group();
+  const light = new PointLight(0xff0000, 2);
+  post.add(light);
+  post.position.set(1, 2, 3);
+  light.position.set(0, 1, 0);
+  const [lamp] = lampInputs([light]);
+  const { position, radiance } = lamp;
+  lamp.update();
+  assert.deepEqual(position.toArray(), [1, 3, 3]);
+  assert.deepEqual(radiance.toArray(), [2, 0, 0]);
+  post.visible = false;
+  lamp.update();
+  assert.deepEqual(radiance.toArray(), [0, 0, 0]);
+  post.visible = true;
+  post.position.x += 4;
+  light.color.set(0x00ff00);
+  light.intensity = 3;
+  lamp.update();
+  assert.deepEqual(position.toArray(), [5, 3, 3]);
+  assert.deepEqual(radiance.toArray(), [0, 3, 0]);
+  light.intensity = 0;
+  lamp.update();
+  assert.deepEqual(radiance.toArray(), [0, 0, 0]);
+});

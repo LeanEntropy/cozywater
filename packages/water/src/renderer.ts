@@ -7,13 +7,13 @@ import {
   type WaterPoint,
 } from "./core/interactive.js";
 import type { WaterLook } from "./core/params.js";
-import type { Tier } from "./core/presets.js";
+import { type Tier, tiers } from "./core/presets.js";
 import { WaterQueries } from "./core/queries.js";
 import { QuerySurface } from "./core/querySurface.js";
 import type { MapRect } from "./core/waterMap.js";
 import { applyBed, DEFAULT_BED, makeBedUniforms } from "./webgl2/bed.js";
 import { addDepthFoam } from "./webgl2/depthFoam.js";
-import { polarGrid } from "./webgl2/grid.js";
+import { surfaceGrid } from "./webgl2/grid.js";
 import { extendShader, type WaterHook } from "./webgl2/hooks.js";
 import { InteractiveField } from "./webgl2/interactive.js";
 import { PlanarReflection } from "./webgl2/reflection.js";
@@ -46,9 +46,12 @@ export interface RenderOptions {
 interface SurfaceSettings {
   full: boolean;
   period: number;
+  forcing?: { strength: number; frequency: number };
   reach: number;
   shelf: number;
   swell: number;
+  /** Wind waves: significant amplitude (m), wind direction, bank shelter. Absent: none. */
+  wind?: { amp: number; dirDeg: number; shelter: number };
   waves: number;
   depthTint: T.Color;
   absorption: number;
@@ -78,12 +81,24 @@ export class WaterRenderer extends QuerySurface {
     this.reflection = new PlanarReflection(1, true, reflection.layers, reflection.detailLayer);
     this.reflection.setSize(reflection.width, reflection.width * 0.625);
     const mat = new WaterMaterial(options.fogChunk);
-    this.mesh = new T.Mesh(polarGrid(24, 230, 0.23, 0.32, 1.15), mat);
+    this.mesh = new T.Mesh(surfaceGrid(tiers.medium.grid), mat);
+    mat.setGrid(this.mesh.geometry);
     this.mesh.renderOrder = 1;
     this.releaseDepth = addDepthFoam(this.mesh, options.depthFoam);
     mat.transparent = false;
     const { filmUniforms, shoreUniforms, contacts } = shore;
-    for (const key of ["tRipple", "uShallow", "uSkyHorizon", "uSkyZenith"]) {
+    for (const key of [
+      "tRipple",
+      "uShallow",
+      "uSkyHorizon",
+      "uSkyZenith",
+      "uSunDir",
+      "uSunColor",
+      "uGlitter",
+      "uMapOn",
+      "uMapRect",
+      "tMap",
+    ]) {
       const uniform = mat.uniforms[key];
       if (uniform) filmUniforms[key] = uniform;
     }
@@ -164,6 +179,15 @@ export class WaterRenderer extends QuerySurface {
   updateInteractive(renderer: T.WebGLRenderer, dt: number) {
     this.field?.update(renderer, dt);
   }
+  /** Rebuild the surface grid with `segs` segments around (QualitySettings.grid). */
+  setGrid(segs: number) {
+    const old = this.mesh.geometry;
+    if (old.userData.segs === segs) return false;
+    this.mesh.geometry = surfaceGrid(segs);
+    this.mesh.material.setGrid(this.mesh.geometry);
+    old.dispose();
+    return true;
+  }
   extend(hook: WaterHook, glsl: string, uniforms: Record<string, T.IUniform> = {}) {
     const mat = this.mesh.material;
     mat.fragmentShader = extendShader(mat.fragmentShader, hook, glsl);
@@ -180,20 +204,24 @@ export class WaterRenderer extends QuerySurface {
     const mat = this.mesh.material;
     mat.setDetail(s.full ? "full" : "low");
     if (this.field) mat.defines.CW_INTERACTIVE = 1;
+    const { strength = 1, frequency = 1 } = s.forcing ?? {};
+    this.options.shore.shoreUniforms.shoreStrength.value = strength;
     mat.setLook(look);
     mat.time = t;
     this.queries.time = t;
     const dt = t - this.lastTime;
-    this.cycles = dt >= 0 && dt < 0.5 ? this.cycles + dt / s.period : t / s.period;
+    this.cycles =
+      dt >= 0 && dt < 0.5 ? this.cycles + (dt * frequency) / s.period : (t * frequency) / s.period;
     this.lastTime = t;
     this.options.shore.shoreUniforms.shoreCycle.value.set(
       this.cycles,
       s.reach,
       s.shelf,
-      s.full ? 0.9 : 0.6,
+      (s.full ? 0.9 : 0.6) * strength,
     );
     const u = mat.uniforms;
     if (u.uSwellAmp) u.uSwellAmp.value = s.swell;
+    mat.setWindWaves(s.wind?.amp ?? 0, s.wind?.dirDeg ?? 0, s.wind?.shelter ?? 0);
     if (u.uRipple) u.uRipple.value *= s.waves;
     if (u.uChop) u.uChop.value *= s.waves;
     u.uDeep?.value.multiply(s.depthTint);

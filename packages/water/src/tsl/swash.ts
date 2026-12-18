@@ -1,5 +1,7 @@
 ﻿import {
   cameraPosition,
+  dFdx,
+  dFdy,
   Fn,
   If,
   mix,
@@ -28,6 +30,10 @@ export function terrainFilm(
   light: RGB,
   horizon: RGB,
   zenith: RGB,
+  sun: RGB,
+  sunDir: RGB,
+  glitter: Node<"float">,
+  mapLight: TextureNode,
 ) {
   const { bounds: b, host } = sim;
   const { cycles, rate, variation, runLength, foam } = bands;
@@ -40,115 +46,140 @@ export function terrainFilm(
       const result = input.toVar();
       const h = positionWorld.y.sub(host.level ?? 0);
       const eye = cameraPosition.sub(positionWorld);
-      const fade = smoothstep(0.23, 0.46, h)
+      const face = dFdx(positionWorld).cross(dFdy(positionWorld));
+      const flatness = smoothstep(0.82, 0.995, face.y.abs().div(face.length().max(1e-10)));
+      const limit = bands.amplitude.mul(0.041).min(0.085).mul(flatness);
+      const fade = smoothstep(36, 84, eye.length())
         .oneMinus()
-        .mul(smoothstep(36, 84, eye.length()).oneMinus());
-      If(h.greaterThan(-0.06).and(fade.greaterThan(0)).and(runLength.greaterThan(0)), () => {
-        const p = positionWorld.xz;
-        const st = p.sub(vec2(b.x0, b.z0)).div(vec2(b.sizeX, b.sizeZ));
-        const outer = st.sub(0.5).abs();
-        const bank = outer.x
-          .max(outer.y)
-          .greaterThan(0.5)
-          .select(vec4(1, 0.5, 0.5, 0.5), shore.sample(st));
-        const direction = bank.gb.mul(2).sub(1);
-        const height = h.max(0);
-        const dry = mix(
-          height.mul(4),
-          bank.r.mul(-32).add(4).max(0),
-          smoothstep(0, 0.09, height).mul(0.52),
-        );
-        If(dry.lessThan(1.55), () => {
-          const { wave, group, energy } = bands.groupAt(p, bank.a.mul(2).sub(1));
-          const phase = wave.fract(),
-            power = energy(group);
-          const rip = ripple
-            .sample(p.div(4.5).add(cycles.mul(vec2(0.16, -0.23))))
-            .rg.mul(2)
-            .sub(1);
-          const fleck = foam.sample(p.div(2.8)).rg;
-          const reach = runLength.mul(fleck.g.mul(0.24).add(0.89).add(fleck.r.mul(0.09)));
-          const edge = reach
-            .mul(power)
-            .mul(smoothstep(0, 0.35, phase))
-            .mul(smoothstep(0.35, 1, phase).oneMinus());
-          const inside = edge.sub(dry),
-            cover = smoothstep(-0.018, 0.018, inside);
-          // Reconstruct the most recent crest, including the local period jitter.
-          const age = phase.sub(0.35).fract();
-          const delay = age.add(
-            group.sub(rate.mul(age)).sin().sub(group.sin()).mul(variation).mul(0.2),
-          );
-          const peak = reach.mul(energy(group.sub(rate.mul(delay))));
-          const damp = smoothstep(peak.sub(0.07), peak.add(0.085), dry)
-            .oneMinus()
-            .mul(smoothstep(0.08, 0.96, age).oneMinus());
-          const view = eye.normalize();
-          const gloss = view.y.saturate().oneMinus().pow(4);
-          let sand = input.rgb.mul(damp.max(cover).mul(gloss.mul(-0.12).add(0.44)).oneMinus());
-          const thick = smoothstep(0, 0.48, inside);
-          const slope = rip.mul(0.19).add(direction.mul(0.12).mul(thick.oneMinus()));
-          const normal = vec3(slope.x, 1, slope.y).normalize();
-          const reflected = reflect(view.negate(), normal);
-          const sky = mix(horizon, zenith, reflected.y.saturate().pow(0.55));
-          if (map) {
-            const offset = slope.mul(3).sub(view.xz).mul(thick.mul(0.018).add(0.008));
-            const grain = texture(map);
-            const coord = uniform(map.matrix).mul(vec3(uv(map.channel), 1)).xy;
-            sand = sand.mul(
-              mix(
-                vec3(1),
-                grain.sample(coord.add(offset)).rgb.div(grain.sample(coord).rgb.max(0.3)),
-                cover,
-              ),
+        .mul(smoothstep(-0.35, -0.15, h));
+      If(
+        h
+          .max(0)
+          .lessThan(limit)
+          .and(h.greaterThan(-0.35))
+          .and(fade.greaterThan(0))
+          .and(runLength.greaterThan(0)),
+        () => {
+          const p = positionWorld.xz;
+          const st = p.sub(vec2(b.x0, b.z0)).div(vec2(b.sizeX, b.sizeZ));
+          const outer = st.sub(0.5).abs();
+          const bank = outer.x
+            .max(outer.y)
+            .greaterThan(0.5)
+            .select(vec4(1, 0.5, 0.5, 0.5), shore.sample(st));
+          const direction = bank.gb.mul(2).sub(1);
+          const height = h.max(0);
+          const dry = bank.r
+            .mul(-32)
+            .add(4)
+            .max(0)
+            .mul(smoothstep(0, 0.025, height))
+            .max(height.mul(runLength).div(limit.max(0.0001)));
+          const taper = smoothstep(0.78, 1, height.div(limit.max(0.0001))).oneMinus();
+          If(dry.lessThan(1.55), () => {
+            const { wave, group, energy } = bands.groupAt(p, bank.a.mul(2).sub(1));
+            const phase = wave.fract(),
+              power = energy(group);
+            const rip = ripple
+              .sample(p.div(4.5).add(cycles.mul(vec2(0.16, -0.23))))
+              .rg.mul(2)
+              .sub(1);
+            const fleck = foam.sample(p.div(2.8)).rg;
+            const reach = runLength.mul(fleck.g.mul(0.24).add(0.89).add(fleck.r.mul(0.09)));
+            const edge = reach
+              .mul(power)
+              .mul(smoothstep(0, 0.35, phase))
+              .mul(smoothstep(0.35, 1, phase).oneMinus());
+            const inside = edge.sub(dry).add(h.negate().max(0).mul(6)),
+              surf = smoothstep(0.6, 1.1, runLength),
+              margin = smoothstep(1.34, 1.55, dry).oneMinus(),
+              cover = smoothstep(0, 0.065, inside).mul(taper).mul(margin);
+            // Reconstruct the most recent crest, including the local period jitter.
+            const age = phase.sub(0.35).fract();
+            const delay = age.add(
+              group.sub(rate.mul(age)).sin().sub(group.sin()).mul(variation).mul(0.2),
             );
-          }
-          const fresnel = view.dot(normal).saturate().oneMinus().pow(4).mul(0.18).add(0.012);
-          const tint = body.mul(light).mul(rip.y.mul(0.13).add(1));
-          const foot = smoothstep(0, 0.105, height).oneMinus();
-          const sheet = mix(
-            mix(sand, tint, mix(thick.mul(0.31).add(0.35), 0.91, foot)),
-            sky,
-            fresnel,
-          );
-          let color = mix(sand, sheet, cover);
-          if (lace) {
-            const bubbles = foam.sample(
-              p.div(0.94).add(direction.mul(edge).mul(0.64)).add(rip.mul(0.013)),
-            ).rg;
-            const rim = smoothstep(
-              0.012,
-              fleck.g.mul(0.08).add(0.098),
-              inside.sub(0.025).abs(),
-            ).oneMinus();
-            // The advancing bubbles follow the front. The residue stays fixed to the sand.
-            const cells = foam.sample(p.div(0.55)).rg;
-            const crust = smoothstep(
-              0.018,
-              0.13,
-              peak.sub(dry).add(cells.g.sub(0.5).mul(0.09)).abs(),
-            ).oneMinus();
-            const residue = crust
-              .mul(smoothstep(0.025, 0.12, age))
-              .mul(smoothstep(0.16, 0.63, age).oneMinus());
-            const front = smoothstep(
-              0.87,
-              1.08,
-              bubbles.r
-                .mul(0.6)
-                .add(bubbles.g.mul(0.24))
-                .add(rim.mul(fleck.g.mul(0.32).add(0.39).add(power.mul(0.12)))),
+            const peak = reach.mul(energy(group.sub(rate.mul(delay))));
+            const damp = smoothstep(peak.sub(0.09), peak, dry)
+              .oneMinus()
+              .mul(taper)
+              .mul(margin)
+              .mul(smoothstep(0.08, 0.96, age).oneMinus());
+            const view = eye.normalize();
+            const gloss = view.y.saturate().oneMinus().pow(4);
+            let sand = input.rgb.mul(
+              damp
+                .max(cover)
+                .mul(gloss.mul(-0.08).add(0.28).add(surf.mul(0.26)))
+                .oneMinus(),
             );
-            const trace = smoothstep(
-              0.82,
-              1.02,
-              cells.r.mul(0.53).add(fleck.g.mul(0.24)).add(residue.mul(0.57)),
-            );
-            color = mix(color, light.mul(0.94), front.max(trace.mul(0.64)).mul(0.79));
-          }
-          result.assign(vec4(mix(input.rgb, color, fade), input.a));
-        });
-      });
+            const thick = smoothstep(0, 0.48, inside);
+            const slope = rip.mul(0.19).add(direction.mul(0.12).mul(thick.oneMinus()));
+            const normal = vec3(slope.x, 1, slope.y).normalize();
+            const reflected = reflect(view.negate(), normal);
+            const sky = mix(horizon, zenith, reflected.y.saturate().pow(0.55));
+            if (map) {
+              const offset = slope.mul(3).sub(view.xz).mul(thick.mul(0.018).add(0.008));
+              const grain = texture(map);
+              const coord = uniform(map.matrix).mul(vec3(uv(map.channel), 1)).xy;
+              sand = sand.mul(
+                mix(
+                  vec3(1),
+                  grain.sample(coord.add(offset)).rgb.div(grain.sample(coord).rgb.max(0.3)),
+                  cover,
+                ),
+              );
+            }
+            const fresnel = view.dot(normal).saturate().oneMinus().pow(4).mul(0.18).add(0.012);
+            const tint = body.mul(light).mul(rip.y.mul(0.13).add(1));
+            const sheet = mix(mix(sand, tint, thick.mul(0.24)), sky, fresnel);
+            // The retreating film settles to a broader, dimmer reflection.
+            const visibility = outer.x
+              .max(outer.y)
+              .greaterThan(0.5)
+              .select(1, mapLight.sample(st).a);
+            const micro = ripple
+              .sample(p.div(0.67).add(cycles.mul(vec2(-0.13, 0.21))))
+              .rg.mul(2)
+              .sub(1);
+            const wetSlope = rip.mul(0.083).add(micro.mul(0.044));
+            const wetR = reflect(view.negate(), vec3(wetSlope.x, 1, wetSlope.y).normalize());
+            const alignment = wetR.dot(sunDir).saturate();
+            const glint = alignment.pow(48).mul(0.096).add(alignment.pow(340).mul(1.1).mul(cover));
+            const sheen = sun
+              .mul(glint)
+              .mul(gloss)
+              .mul(surf)
+              .mul(cover.max(damp))
+              .mul(visibility)
+              .mul(smoothstep(0, 0.05, sunDir.y))
+              .mul(glitter.min(1));
+            let color = mix(sand, sheet, cover).add(sheen);
+            if (lace) {
+              const bubbles = foam.sample(
+                p.div(0.94).add(direction.mul(edge).mul(0.64)).add(rip.mul(0.013)),
+              ).rg;
+              const rim = smoothstep(
+                0.012,
+                fleck.g.mul(0.08).add(0.098).add(surf.mul(0.07)),
+                inside.sub(0.025).sub(surf.mul(0.022)).abs(),
+              ).oneMinus();
+              const front = rim.mul(cover).mul(
+                smoothstep(
+                  surf.mul(-0.13).add(0.58),
+                  surf.mul(-0.08).add(0.96),
+                  bubbles.r
+                    .mul(0.72)
+                    .add(bubbles.g.mul(0.24))
+                    .add(rim.mul(fleck.g.mul(0.22).add(0.17).add(power.mul(0.1)))),
+                ),
+              );
+              color = mix(color, light.mul(0.94), front.mul(0.79).mul(bands.strength));
+            }
+            result.assign(vec4(mix(input.rgb, color, fade), input.a));
+          });
+        },
+      );
       return result;
     })();
   }

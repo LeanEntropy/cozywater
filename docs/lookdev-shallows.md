@@ -1,14 +1,64 @@
 # Clear shallows
 
-## Can it match the concept?
+## Round two, reflection and wreck review
 
-**Medium 7.2/10, Cinema 7.3/10.** The clear water, moving caustics and sunken hull work in real time at 60 Hz on the T1200. Both settings fall short of the painting. The reference has a bright turquoise pool under the wader, thin glints on the rings and dark, broken reflections below the posts. Here the stones dominate the shallows and the deeper surface is almost blank. Supersampling cleans up leaf edges and thin ripples but leaves those differences intact. For a film, invest in the lighting and materials first.
+Ultra now shows three dark reflections under the posts, distinct ribs across the submerged floor and cloud breaks across the deeper water. The reference still has finer concentric highlights, a broader turquoise pool and more natural wood and foliage. Cinema improves the edges of leaves and the thin lines on the water. Ultra gives most of the visual gain.
+
+### What changed
+
+The flat mirror contained a complete copy of each post. Measuring the texture footprint after the ripple displacement blurred it into the sky. Reducing the mip bias recovered the posts but made the wood reflections jagged. The WebGL2 spectral path now uses the flat projection for filtering and displaces the sample itself. At reflection strengths above one, dark reflected objects get extra weight. The scattering approximation also returns less light over dark surfaces. These are artistic controls. They do not solve light transport.
+
+These captures used staggered fish rises and timed impulses around the posts. Version 0.3.3 removed both, as nothing visible caused them: the surface now moves with the wind alone. A separate test isolates an actual rebound. Ultra and Cinema share an additional cloud dome in the reflection pass, uneven cobbles and cross ribs. Medium keeps the plain sky and simpler geometry.
+
+Headed Chrome on NVIDIA T1200 Laptop GPU, WebGL2, more than ten seconds per tier after warmup. GPU queries cover the full draw. The Cinema camera keeps the 3:2 study frame with four jittered samples per tick. These are measurements of the study alone.
+
+| Tier | /10 | Pixels | Frames | Frame p50 / p95 / p99 / max ms | GPU p50 / p95 ms | Calls / triangles |
+|---|---:|---|---:|---|---|---|
+| Medium | 7.6 | 1310 x 873 | 571 | 17.6 / 18.3 / 18.7 / 32.9 | 3.533 / 5.552 | 9 / 858,361 |
+| Ultra | 8.0 | 1742 x 1161 | 570 | 17.6 / 18.4 / 18.7 / 33.1 | 5.76 / 5.99 | 10 / 1,669,405 |
+| Cinema | 8.1 | 3840 x 2560 | 144 | 70.1 / 72.3 / 571.5 / 583.3 | 64.809 / 64.87 | 31 / 6,407,673 |
+
+The boundary creates a small returning arc at 0.62 to 0.72 seconds. Cinema again had two long browser intervals exceeding 500 ms, despite a maximum GPU sample of 65.15 ms. The cause is unknown. No film was rendered.
+
+Local review files in the game workspace under prototypes/astra-game/captures/206/ include compare.jpg (concept, Ultra, Cinema), tiers.jpg, motion.jpg (six samples from 0.70 to 1.45 seconds), filter.jpg (mirror diagnostics) and rebound.jpg. The last sheet compares a single splash one metre from the middle post with its solver boundary disabled and enabled. The bottom row magnifies the absolute difference five times. The scene geometry remains identical. Use ?probe&rebound=control or ?probe&rebound=solid and advance window.shallows.draw(1/60) for 13, 19, 25, 31, 37 and 43 total ticks.
+
+## Round two, first pass
+
+The study now opens on **Ultra**. Use `/lookdev-shallows/?medium` for a lower resolution comparison or `?cinema` for four jittered views accumulated in linear light before the grade. Cinema keeps the original 3:2 study camera at 3840 pixels wide. The planned 16:9 film will use its own framing. No film was rendered in this test.
+
+The boat has a continuous floor, longitudinal planks, a keel and darker wet grain. Its stern sits in a trough cut into the bed. Warm stones now have deeper sides, a darker base and patches of moss. A clearer patch of sand under the traveller gives the rings more contrast. The spectral shader respects the reflection multiplier and limits sky highlights to a narrow part of each ripple.
+
+Ultra uses a 512 x 512 patch across 30 m, the full reflection and wake targets, 4096 PCF shadows and finer stone meshes. Medium uses 192 x 192 across 14 m and 2048 shadows. Both use bent rays, tiled caustics, fine glitter and spectral transmission. Packing 512 cells into the old 14 m patch slowed the rings because the solver caps the distance a wave can travel per step. Widening the patch let the waves spread farther in the same time.
+
+### Matched camera measurements
+
+Headed Chrome, NVIDIA T1200 Laptop GPU, WebGL2. Each sample spans at least 10 seconds after warmup. Frame times include browser pacing. GPU queries cover the whole draw including presentation. The scores compare the same frame at 0.70 s. Local evidence in the game workspace lives in `prototypes/astra-game/captures/205/` under `compare.jpg`, `tiers.jpg` and `motion.jpg`. Six frames per tier advance nine fixed 60 Hz ticks between captures. The character remains stationary.
+
+| Tier | /10 | Pixels | Frames | Frame p50 / p95 / p99 / max ms | GPU p50 / p95 ms | Calls / triangles |
+|---|---:|---|---:|---|---|---|
+| Medium | 7.4 | 1310 x 873 | 567 | 17.7 / 18.5 / 20.7 / 34.1 | 4.473 / 5.585 | 10 / 858,363 |
+| Ultra | 7.6 | 1742 x 1161 | 567 | 17.7 / 18.5 / 24.1 / 47.7 | 5.806 / 5.968 | 9 / 1,668,361 |
+| Cinema | 7.7 | 3840 x 2560 | 144 | 53.8 / 72.5 / 552.2 / 562.9 | 61.667 / 61.762 | 30 / 6,406,377 |
+
+Cinema had at least two frame intervals above 500 ms. The longest GPU sample was 61.9 ms. The cause of the longer browser intervals remains open.
+
+### What still limits the match
+
+1. The deeper water shows sky texture but the posts lack dark, broken reflections. Check the reflection pass in isolation and separate reflected wood from the submerged shaft.
+2. The rings have fewer concentric glints than the target. Compare staggered fish rises with a single splash and follow the waves through a rebound.
+3. The hull has a clearer silhouette but the stern still loses contrast. Darken the inner ribs and break up the clean timber with more visible age and moss. The stones still form an even carpet.
+
+Cinema smooths fine edges. The main gains come from the bed and surface lighting. Ultra still needs a larger visible advantage at normal viewing size.
+
+## Round one results with the earlier defaults
+
+**Medium 7.2/10, Cinema 7.3/10.** The clear water, moving caustics and sunken hull work in real time at 60 Hz on the T1200. Both settings fall short of the painting. The reference has a bright turquoise pool near the bank, thin glints on the rings and dark, broken reflections below the posts. Here the stones dominate the shallows and the deeper surface is almost blank. Supersampling cleans up leaf edges and thin ripples but leaves those differences intact. For a film, invest in the lighting and materials first.
 
 ![Medium with tiled caustics and the final grade](media/shallows.jpg)
 
 ![Six crops in time order, Medium above Cinema](media/shallows-motion.jpg)
 
-The six columns sample 0.70 through 1.45 seconds at 150 ms intervals. Watch the pebble edges bend below the feet as the first rings cross them. Bright lines slide across different stones even after the rings fade. The camera and figure are stationary. Periodic pressure impulses simulate contacts at the feet and around each piling. These frames demonstrate water motion only.
+The six columns sample 0.70 through 1.45 seconds at 150 ms intervals. Watch the pebble edges bend near the left bank as the first rings cross them. Bright lines slide across different stones even after the rings fade. The camera stays still. Periodic impulses simulate fish rises and small disturbances around each piling. These frames demonstrate water motion only.
 
 The review sheet with the original artwork stays in the game workspace at `prototypes/astra-game/captures/194/review-compare.jpg`. All three panels use the same 3:2 framing. The public examples include only original renders.
 
@@ -44,13 +94,13 @@ Costs are rough person-day estimates for this shot. Additional GPU cost needs me
 2. **Bed and bank, 2–3 days.** Break up the evenly distributed round stones with clustered gravel, contact shadows, warm sand and irregular rock faces. Replace the sharp leaf clusters and add moss at the waterline.
 3. **Underwater light, 3–5 days.** Couple caustic direction to the simulated slopes and mask direct sun with submerged shadows. The current bright web can cross shadowed surfaces and feels detached from the rings.
 4. **Refraction, 2–4 days.** A shorter projected offset keeps the gunwale continuous but weakens parallax. Try a second depth sample and a separate underwater layer for silhouettes. Budget another render pass if the extra layer proves necessary.
-5. **Figure and wreck, 2–4 days.** Add an asymmetrical stride, tailored hood and aged wood. The static proxy and clean rails still read as simple shapes.
+5. **Wreck, 2–4 days.** Add aged wood and break up the clean rails.
 
 ## Earlier baseline with 0.3.0
 
-Run `npm run dev` and visit `/lookdev-shallows/` with `?off` for the baseline, or `/lookdev-shallows/?cinema` for the new supersampled view. Both use the same fixed camera and seeded geometry. The wader is a static stand-in with periodic splash impulses. All geometry was made for this study.
+Run `npm run dev` and visit `/lookdev-shallows/` with `?off` for the baseline, or `/lookdev-shallows/?cinema` for the new supersampled view. Both use the same fixed camera and seeded geometry. All geometry was made for this study.
 
-The composition is close. The light passing through the water is the largest gap. **Both settings score 5.5/10** in this first comparison. Supersampling smooths the silhouettes but leaves the bed looking nearly stationary. Six frames sampled 150 ms apart show weak bands around the legs. The bright moving network of light on the reference stones is missing.
+The composition is close. The light passing through the water is the largest gap. **Both settings score 5.5/10** in this first comparison. Supersampling smooths the silhouettes but leaves the bed looking nearly stationary. Six frames sampled 150 ms apart show weak bands near the bank. The bright moving network of light on the reference stones is missing.
 
 | WebGL2, Chrome, NVIDIA T1200 | Medium | Cinema |
 |---|---:|---:|

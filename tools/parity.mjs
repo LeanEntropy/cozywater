@@ -80,6 +80,9 @@ try {
       "CPU / GLSL mismatch in " + ["depth", "swell", "distance", "phase"][i],
     );
   }
+  // Wind waves: 5 cm significant amplitude. Height within 0.1 mm, slope within 0.001.
+  assert(data.wind <= 0.0001, "CPU / GLSL mismatch in wind wave height");
+  assert(data.windSlope <= 0.001, "CPU / GLSL mismatch in wind wave slope");
 } finally {
   await browser?.close();
   await server.close();

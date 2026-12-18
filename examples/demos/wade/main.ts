@@ -10,7 +10,7 @@ function cove(x: number, z: number) {
 const { params, scene, water, start, controls, camera, canvas, tier, onTier } = await stage(
   "lake",
   "Duckling Cove",
-  "WASD or arrows to wade · Click to splash · Drag to orbit",
+  "Steer the duckling with WASD or arrows · Click to splash · Drag to orbit",
   [0, 7.6, 12.3],
   [0, 0, 3.55],
   {

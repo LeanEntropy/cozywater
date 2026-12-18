@@ -4,11 +4,19 @@
 
 `calm` is a dial from 0 (windy) to 1 (still). It changes ripple coverage, reflection distortion and blur, sun glitter and swell gain together. Start at 0.82 for a quiet lake. Use `calmRange` and `calmPeriod` to cycle around that value. Ripples change reflected light. Swell changes height, so set a positive `swell` when a floating object should bob. The pond example enables this explicitly.
 
+### Wind waves
+
+Wind also raises real waves. A fan of six sines from 0.8 to 6.2 m long runs with `windDirDeg` and displaces the surface on both renderers. Height queries add the same function, so a hull bobs on the waves you see and its waterline moves along the planks. The significant amplitude is `0.2 * wind * fetch^0.25` metres, where wind is `1 - calm`. That gives about 3 cm on the lake preset, 1 cm on the pond and 13 cm on the sea. With no wind the surface is flat.
+
+`windWaves` multiplies the height. Use 0 for a flat sheet with shaded ripples only. `shelter` calms the shallows under a bank by half as much as it calms the shaded ripples, and the waves fade out over the last 0.5 m of depth. Changing `windDirDeg` at run time swings the whole wave field, so blend it slowly or not at all.
+
+The mesh must carry the waves. `QualitySettings.grid` sets the segments around the surface grid: 128, 192, 256 and 288 from Low to Ultra, for cells of 0.3 to 0.13 m at the camera that grow with distance. A wave fades from the mesh where it has fewer than five samples per crest, so short waves show near the camera only. Lighting follows the displaced waves at any distance. Height queries do not fade.
+
 ## The water map and CPU samples
 
 Work in metres on the XZ plane with Y up. `bounds: { size: 128 }` centres a square at the origin. For an offset rectangle use `{ x0, z0, sizeX, sizeZ }`. The map stores depth up to 8 m in red, normalized flow components in green and blue, and sun visibility in alpha. The separate [shore field](shore.md) drives the breaking waves.
 
-The CPU reads the same quantized map as the shader and evaluates the same swell near the camera. This lets the host query the water without a GPU readback. Distant waves fade in the shader only. After `await water.ready`, call `water.sample(x, z)`. A null body means dry ground. The other fields are height, depth and velocity in m/s along X and Z.
+The CPU reads the same quantized map as the shader and evaluates the same swell and wind waves near the camera. This lets the host query the water without a GPU readback. Distant waves fade in the shader only. After `await water.ready`, call `water.sample(x, z)`. A null body means dry ground. The other fields are height, depth and velocity in m/s along X and Z.
 
 ```js
 const v = water.sample(x, z);
@@ -20,7 +28,7 @@ if (v.body !== null) {
 
 For a uniform current set `flowSpeed` and `flowDirDeg` (0 points along +X, 90 along +Z). For bends, return a pair of velocities from `shore.flow(x, z)`. Each component must fit within ±`flowScale`, which defaults to 2 m/s on the Water facade. See [the spline example](../examples/river/main.ts).
 
-`addBody` takes a [WaterBody](api/index/interfaces/WaterBody.md). Give every body a unique ID and priority. The default body uses "water" and 0. The highest priority wet body wins. Depth and flow are baked, while speed and swell amplitude stay live. Each additional body adds a surface draw.
+`addBody` takes a [WaterBody](api/index/interfaces/WaterBody.md). Give every body a unique ID and priority. The default body uses "water" and 0. The highest priority wet body wins. Depth and flow are baked, while speed, swell amplitude and wind waves stay live. A body without `windWaves` shares the wind of the base water. Each additional body adds a surface draw.
 
 ## Buoyancy and wakes
 

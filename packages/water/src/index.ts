@@ -11,6 +11,10 @@ export {
   swellHeight,
   type WaterLook,
   type Wave,
+  WIND_WAVES,
+  type WindWave,
+  windShelter,
+  windWaveHeight,
 } from "./core/params.js";
 export * from "./core/presets.js";
 export type { WaterBody, WaterSample } from "./core/waterAt.js";

@@ -49,6 +49,8 @@ Max absolute velocity of one component, in m/s. Also set look.flowSpeed to this 
 
 > `optional` **foam?**: `false` \| \{ `erosion?`: `number`; `rings?`: `number`; `streaks?`: `number`; `waterline?`: `number`; \}
 
+Rings from 0 to 1 control the incoming arc. Values up to 2 also wrap foam around obstacles as wind and swell increase.
+
 ***
 
 ### incidence?

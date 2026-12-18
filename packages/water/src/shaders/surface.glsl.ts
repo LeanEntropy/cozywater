@@ -1,4 +1,4 @@
-import { N_SWELL } from "../core/params.js";
+import { N_SWELL, WIND_WAVE_FADE, windWaveTable } from "../core/params.js";
 import { MAP_DEPTH_RANGE } from "../core/waterMap.js";
 
 /** The water map fetch, shared verbatim by the vertex shader and the CPU-vs-GPU boundary test
@@ -43,5 +43,34 @@ vec3 swellDisp(vec2 xz, float amp, float camD, inout vec3 n) {
     n.y -= Q * k * A * s;
   }
   return disp;
+}
+`;
+
+const f = (v: number) => v.toFixed(7);
+/** The wind waves (height and slope), shared verbatim by both stages of the surface shader and
+ * the boundary test; params.ts windWaveHeight() and windShelter() are the CPU twins. Needs
+ * uTime. `spacing` is the distance between samples in metres (the grid step in the vertex
+ * stage, the pixel footprint in the fragment stage): a wave too short for it fades out. */
+export const WIND_WAVES_GLSL = /* glsl */ `
+uniform vec4 uWindWaves;    // wind direction x, z (unit), significant amplitude (m), shelter
+float windShelter(float depth) {
+  return smoothstep(0.05, 0.5, depth) * mix(1.0, smoothstep(0.2, 3.0, depth), 0.5 * uWindWaves.w);
+}
+float windWaves(vec2 xz, float amp, float spacing, out vec2 slope) {
+  float h = 0.0;
+  slope = vec2(0.0);
+  vec2 w = uWindWaves.xy;
+${windWaveTable
+  .map(
+    (v) => `  {
+    vec2 d = vec2(${f(v.cos)} * w.x - ${f(v.sin)} * w.y, ${f(v.sin)} * w.x + ${f(v.cos)} * w.y);
+    float A = amp * ${f(v.amp)} * (1.0 - smoothstep(${f(v.length * WIND_WAVE_FADE[0])}, ${f(v.length * WIND_WAVE_FADE[1])}, spacing));
+    float th = ${f(v.k)} * dot(d, xz) - ${f(v.omega)} * uTime + ${f(v.phase)};
+    h += A * sin(th);
+    slope += d * (${f(v.k)} * A * cos(th));
+  }`,
+  )
+  .join("\n")}
+  return h;
 }
 `;

@@ -59,6 +59,7 @@ export function floating(
   radius: number,
   halfLength = radius,
   drift = false,
+  strength = 1,
 ) {
   scene.add(model);
   // A drifting object moves at the local current, including when recycled upstream.
@@ -71,7 +72,14 @@ export function floating(
         },
       }
     : { object: model };
-  water.addWakeSource({ ...source, footprint: "box", radius, halfLength, reserved: true });
+  water.addWakeSource({
+    ...source,
+    footprint: "box",
+    radius,
+    halfLength,
+    reserved: true,
+    strength,
+  });
   const float = new Floater(water, { points: "quad", radius, tilt: 1, ease: 0.22 });
   return (x: number, z: number, yaw: number) => {
     float.update({ x, z }, yaw);
@@ -86,6 +94,7 @@ export async function bank(
     Partial<Pick<Water, "applySwash"> & Pick<GPUWater, "applyShore">>,
   height: (x: number, z: number) => number,
   segments = 300,
+  allowStone: (x: number, z: number) => boolean = () => true,
 ) {
   const g = new T.PlaneGeometry(80, 80, segments, segments).rotateX(-Math.PI / 2);
   const p = g.attributes.position;
@@ -133,7 +142,7 @@ export async function bank(
     const x = rand() * 36 - 18,
       z = rand() * 32 - 18;
     const h = height(x, z);
-    if (h > 0.06) rock(x, z, 0.025 + rand() ** 5 * (h > 0.35 ? 0.55 : 0.13), h);
+    if (h > 0.06 && allowStone(x, z)) rock(x, z, 0.025 + rand() ** 5 * (h > 0.35 ? 0.55 : 0.13), h);
   }
-  return { rock, stones };
+  return { rock, stones, terrain };
 }

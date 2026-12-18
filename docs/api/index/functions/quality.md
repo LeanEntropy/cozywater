@@ -17,8 +17,6 @@
 
 ## Returns
 
-`object`
-
 ### contactFoam
 
 > **contactFoam**: `boolean`
@@ -34,6 +32,13 @@
 ### full
 
 > **full**: `boolean`
+
+### grid
+
+> **grid**: `number`
+
+Segments around the surface grid. The spacing near the camera is 38.4 / grid metres,
+which sets the shortest wind wave the mesh can carry.
 
 ### mirror
 

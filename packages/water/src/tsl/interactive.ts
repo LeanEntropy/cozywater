@@ -25,7 +25,6 @@ import {
   type WebGPURenderer,
 } from "three/webgpu";
 import { capacity, type PatchInputs } from "../core/interactive.js";
-import { width } from "../core/rippleSamples.js";
 import type { MapRect } from "../core/waterMap.js";
 
 // DOM typings expose GPUDevice before the WebGPU flag globals.
@@ -152,7 +151,7 @@ export class InteractiveField {
       this.surface.value = this.read;
       this.rect.value.set(s.x, s.z, 1 / this.inputs.grid.size);
     });
-    void this.inputs.samples?.request(async (offset) => {
+    void this.inputs.samples?.request(async (offset, width) => {
       // StorageTexture has no RenderTarget wrapper. Copy its centre directly
       // into a mapped staging buffer with WebGPU's 256-byte row alignment.
       const backend = renderer.backend as unknown as {
@@ -160,7 +159,7 @@ export class InteractiveField {
         get(texture: StorageTexture): { texture: GPUTexture };
       };
       const device = backend.device;
-      const pitch = 256;
+      const pitch = 256 * Math.ceil((width * 8) / 256);
       const buffer = device.createBuffer({
         size: pitch * width,
         usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
