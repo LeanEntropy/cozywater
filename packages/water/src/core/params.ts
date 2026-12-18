@@ -54,6 +54,9 @@ export interface WaterLook {
   swellDepth: number;
   /** minimum ripple amplitude whatever the calm (so "calm" water still moves), 0..1 */
   chop: number;
+  /** height multiplier of the short wind waves that displace the surface (1 = what the wind
+   * and fetch raise, 0 = a flat sheet with shaded ripples only) */
+  windWaves: number;
 }
 
 export const DEFAULT_LOOK: WaterLook = {
@@ -78,6 +81,7 @@ export const DEFAULT_LOOK: WaterLook = {
   wakeFoam: 0.8,
   swellDepth: 8,
   chop: 0,
+  windWaves: 1,
 };
 
 /** numeric keys of WaterLook (blendable) */
@@ -100,6 +104,7 @@ export const LOOK_NUM_KEYS = [
   "wakeFoam",
   "swellDepth",
   "chop",
+  "windWaves",
 ] as const;
 export const LOOK_COL_KEYS = ["deep", "shallow", "glowColor"] as const;
 
@@ -236,4 +241,79 @@ export function swellHeight(
     y += w.amp * ampScale * Math.sin(th);
   }
   return y;
+}
+
+// ---------------------------------------------------------------------------------------
+// Wind waves: the short chop a local wind raises, as real geometry. A fixed fan of sines
+// around the wind direction with deep-water speeds, identical on CPU (waterAt) and GPU (the
+// vertex shader of both renderers), so a hull sits in the waves the picture shows. Heights
+// only: a few centimetres of chop needs no horizontal displacement.
+
+export interface WindWave {
+  /** heading off the wind direction, degrees */
+  offDeg: number;
+  /** wavelength, m */
+  length: number;
+  /** relative amplitude (the set is normalised, see windWaveTable) */
+  amp: number;
+  phase: number;
+}
+
+// The two longest waves carry a small hull (heave, pitch and roll); the short ones move the
+// waterline along it. The headings cross widely so the crests break into cells, not stripes.
+export const WIND_WAVES: readonly WindWave[] = [
+  { offDeg: 14, length: 6.2, amp: 1, phase: 0.4 },
+  { offDeg: -37, length: 4.1, amp: 0.9, phase: 2.9 },
+  { offDeg: 55, length: 2.7, amp: 0.55, phase: 5.1 },
+  { offDeg: -16, length: 1.8, amp: 0.36, phase: 1.3 },
+  { offDeg: 72, length: 1.2, amp: 0.25, phase: 3.7 },
+  { offDeg: -61, length: 0.8, amp: 0.18, phase: 0.2 },
+];
+
+/** Per-wave constants shared by the CPU twin and both shaders. Amplitudes are scaled so an
+ * amplitude argument of 1 m gives a significant amplitude (half the significant wave height)
+ * of 1 m: sqrt(2 * sum(amp^2)) = 1. The highest crests reach about 1.7 times that. */
+export const windWaveTable = (() => {
+  const norm = Math.sqrt(2 * WIND_WAVES.reduce((sum, w) => sum + w.amp * w.amp, 0));
+  return WIND_WAVES.map((w) => {
+    const k = (2 * Math.PI) / w.length;
+    const r = THREE.MathUtils.degToRad(w.offDeg);
+    return {
+      k,
+      omega: Math.sqrt(G * k),
+      cos: Math.cos(r),
+      sin: Math.sin(r),
+      amp: w.amp / norm,
+      phase: w.phase,
+      length: w.length,
+    };
+  });
+})();
+
+/** A wave fades between these fractions of its length as the sample spacing (grid step or
+ * pixel footprint, m) grows: full with five samples per wave, gone below two and a half. */
+export const WIND_WAVE_FADE = [0.2, 0.4] as const;
+
+/** How much of the wind waves survives over a shoaling bed: none at the waterline, and
+ * `shelter` keeps the shallows under a bank calmer. Waves run in where the wind cannot reach,
+ * so they lose half of what the shaded ripples lose there. */
+export function windShelter(depth: number, shelter: number): number {
+  const lee = 0.5 * shelter;
+  return sstep(0.05, 0.5, depth) * (1 - lee + lee * sstep(0.2, 3, depth));
+}
+
+/** Height of the wind waves at a world (x, z): the CPU twin of the shader's windWaves().
+ * `amp` is the significant amplitude in metres, `dirDeg` the wind direction. */
+export function windWaveHeight(x: number, z: number, t: number, amp: number, dirDeg: number) {
+  if (!(amp > 0)) return 0;
+  const r = THREE.MathUtils.degToRad(dirDeg);
+  const wx = Math.cos(r);
+  const wz = Math.sin(r);
+  let y = 0;
+  for (const w of windWaveTable) {
+    const dx = w.cos * wx - w.sin * wz;
+    const dz = w.sin * wx + w.cos * wz;
+    y += w.amp * Math.sin(w.k * (dx * x + dz * z) - w.omega * t + w.phase);
+  }
+  return y * amp;
 }

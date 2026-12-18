@@ -1,14 +1,18 @@
 import {
   cameraFar,
   cameraNear,
+  cameraProjectionMatrix,
   cameraViewMatrix,
   exp,
   mix,
   positionView,
+  positionWorld,
+  refract,
   screenSize,
   screenUV,
   smoothstep,
   vec2,
+  vec3,
   vec4,
   viewportDepthTexture,
   viewportTexture,
@@ -29,6 +33,8 @@ export function opaqueHit(
   normal: Node<"vec3">,
   distance: Node<"float">,
   refraction: number,
+  bentRay = false,
+  spectral = false,
 ) {
   const z = positionView.z.negate();
   const vertical = view.y.max(0.01).mul(distance).div(z);
@@ -40,13 +46,33 @@ export function opaqueHit(
       .sub(z);
   const opaqueGap = gapAt(sceneDepth.r);
   const gap = opaqueGap.mul(vertical);
-  const valid = gap.greaterThanEqual(-0.003).and(gap.lessThan(depth.min(1.5)));
+  const valid = gap.greaterThanEqual(-0.003).and(gap.lessThan(depth.min(spectral ? 2.5 : 1.5)));
   const tilt = cameraViewMatrix.mul(vec4(normal.x, 0, normal.z, 0)).xy.mul(vec2(1, -1));
   const shift = tilt.mul(refraction).mul(screenSize.y).mul(gap.max(0)).div(z).clamp(-5, 5).round();
-  const offset = screenUV
+  let offset = screenUV
     .add(shift.div(screenSize))
     .clamp(vec2(0.5).div(screenSize), vec2(0.5).div(screenSize).oneMinus());
-  const bent = gapAt(sceneDepth.sample(offset).r).mul(vertical);
+  let factor = vertical;
+  if (bentRay) {
+    // Project the ray to the receiver plane and reject silhouette crossings below.
+    const ray = (n: Node<"vec3">) => {
+      const r = refract(view.negate(), n, 0.75);
+      return r.div(r.y.negate().max(0.2));
+    };
+    const r = ray(normal);
+    const delta = r
+      .add(view.div(view.y.max(0.2)))
+      .mul(0.055)
+      .add(r.sub(ray(vec3(0, 1, 0))).mul(1.65));
+    const point = positionWorld.add(delta.sub(view.div(view.y.max(0.01))).mul(gap));
+    const clip = cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(point, 1));
+    const uv = clip.xy.div(clip.w.max(0.001)).mul(vec2(0.5, -0.5)).add(0.5);
+    const inside = uv.sub(0.5).abs().lessThan(0.5).all();
+    offset = inside.select(uv, screenUV);
+    factor = inside.select(distance.mul(view.y).add(gap).div(clip.w.max(0.001)), vertical);
+  }
+  const dz = gapAt(sceneDepth.sample(offset).r);
+  const bent = bentRay ? dz.add(z).mul(factor).sub(z.mul(vertical)) : dz.mul(vertical);
   const useOffset = bent
     .greaterThanEqual(0)
     .and(bent.lessThan(depth))

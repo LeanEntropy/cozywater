@@ -49,6 +49,8 @@ export function createContacts(
   function stamp(x: number, z: number, r: number, bake = false, foam = 1) {
     const cx = (x - (bake ? 0 : origin.x)) * scale,
       cz = (z - (bake ? 0 : origin.y)) * scale;
+    // Above unit strength, breaking surf wraps onto the sheltered side.
+    const wrap = bake ? 0 : T.MathUtils.smoothstep(rings, 1, 2);
     const length = bake ? 1.55 : 1.55 * streaks;
     const reach = (r + Math.max(2, length)) * scale;
     if (!bake && (cx < -reach || cz < -reach || cx > size + reach || cz > size + reach)) return;
@@ -77,8 +79,8 @@ export function createContacts(
         const distance = Math.sqrt(a * a + b * b),
           face = a * nx + b * nz;
         const arc =
-          (1 - T.MathUtils.smoothstep(distance - r, 0.045, 0.26)) *
-          T.MathUtils.smoothstep(face, -0.04, r * 0.6);
+          (1 - T.MathUtils.smoothstep(distance - r, 0.045 + wrap * 0.21, 0.26 + wrap * 0.38)) *
+          T.MathUtils.lerp(T.MathUtils.smoothstep(face, -0.04, r * 0.6), 0.72, wrap);
         const trail = Math.abs(a * nz - b * nx) - r;
         const streak =
           (1 - T.MathUtils.smoothstep(Math.abs(trail), 0.02, 0.16)) *
@@ -137,7 +139,9 @@ export function createContacts(
   }
   let spans = -1,
     count = 0;
-  function setFoam(r: number, s: number) {
+  function setFoam(r: number, s: number, surf: number) {
+    // Quantize the extra wrap to avoid restamping on every calm-cycle tick.
+    if (r > 1) r = 1 + ((r - 1) * Math.round(surf * 32)) / 32;
     if (r === rings && s === streaks) return;
     rings = r;
     streaks = s;

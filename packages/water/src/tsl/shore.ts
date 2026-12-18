@@ -1,5 +1,6 @@
 import { float, mix, pow, smoothstep, texture, uniform, vec2 } from "three/tsl";
 import type { Node } from "three/webgpu";
+import { presetWaves } from "../core/presets.js";
 import type { Simulation } from "../core/simulation.js";
 import type { createContacts } from "../webgl2/contacts.js";
 import { makeFoamTexture } from "../webgl2/textures.js";
@@ -11,6 +12,7 @@ export function shoreline(sim: Simulation, contacts: ReturnType<typeof createCon
   const origin = uniform(contactOrigin.value),
     contactMap = texture(tContact.value),
     foam = texture(makeFoamTexture());
+  const strength = uniform(0);
   const runLength = uniform(0),
     cycles = uniform(0),
     rate = uniform(0),
@@ -27,15 +29,20 @@ export function shoreline(sim: Simulation, contacts: ReturnType<typeof createCon
     const { look, time, settings } = sim;
     const s = look.shore;
     const dt = time - last;
-    runLength.value = settings.full ? s.run : Math.min(0.6, s.run);
-    cycles.value = dt >= 0 && dt < 0.5 ? cycles.value + dt / s.period : time / s.period;
+    const forcing = presetWaves(look, time);
+    strength.value = forcing.strength;
+    runLength.value = (settings.full ? s.run : Math.min(0.6, s.run)) * strength.value;
+    cycles.value =
+      dt >= 0 && dt < 0.5
+        ? cycles.value + (dt * forcing.frequency) / s.period
+        : (time * forcing.frequency) / s.period;
     last = time;
     rate.value = (2 * Math.PI * s.period) / s.setPeriod;
     incidence.value = s.incidence;
     variation.value = s.variation;
-    amplitude.value = s.amplitude / 0.35;
+    amplitude.value = (s.amplitude * strength.value) / 0.35;
     crowding.value = s.crowding;
-    foamStrength.value = look.shoreFoam;
+    foamStrength.value = look.shoreFoam * strength.value;
     erosion.value = s.erosion;
     full.value = settings.full ? 1 : 0;
     contactFoam.value = settings.contactFoam ? 1 : 0;
@@ -94,11 +101,15 @@ export function shoreline(sim: Simulation, contacts: ReturnType<typeof createCon
     const painted = contactMap
       .sample(uv)
       .r.mul(smoothstep(0.38, 0.49, edge.x.max(edge.y)).oneMinus());
+    // Do not turn the sloping beach into a second contact line. Painted
+    // obstacle rings are independent of the depth buffer.
+    const objectMask = smoothstep(0.3, 0.9, dist).max(smoothstep(0.035, 0.12, depth));
     const contact = painted.max(
       smoothstep(0.015, 0.28, opaqueGap)
         .oneMinus()
         .mul(smoothstep(35, 55, eye).oneMinus())
         .mul(opaqueGap.greaterThanEqual(-0.002).select(0.68, 0))
+        .mul(objectMask)
         .mul(contactFoam),
     );
     const lip = smoothstep(0, crest.mul(0.42).add(0.25), dist).oneMinus();
@@ -127,10 +138,13 @@ export function shoreline(sim: Simulation, contacts: ReturnType<typeof createCon
     );
     const lace = mix(fm.x, fm.x.max(fm.y), smoothstep(0.35, 0.9, amt));
     const pattern = mix(lace, bubbles.mul(a.g.mul(0.37).add(0.55)), localFoam);
+    // Thin the outer fringe without attenuating independent wakes.
+    const fringe = lip.max(smoothstep(0.04, 0.52, depth).oneMinus().mul(0.68));
     const alpha = smoothstep(0.88, 1.26, pattern.add(amt.mul(1.3)))
       .mul(smoothstep(0.02, 0.1, amt))
       .mul(body.mul(0.35).add(0.5))
       .min(0.8)
+      .mul(mix(fringe.mul(0.82).add(0.18), 1, localFoam))
       .mul(smoothstep(70, 170, eye).oneMinus());
     return { alpha, shore: smoothstep(0, 0.2, zone) };
   }
@@ -141,6 +155,8 @@ export function shoreline(sim: Simulation, contacts: ReturnType<typeof createCon
     cycles,
     rate,
     variation,
+    amplitude,
+    strength,
     runLength,
     foam,
     coverage,

@@ -1,7 +1,7 @@
 import { DataTexture, DataUtils, RedFormat, WebGLRenderer } from "three";
 import { WebGPURenderer } from "three/webgpu";
-import { WakeField as GLField } from "../../src/webgl2/wakeField.js";
 import { WakeField as GPUField } from "../../src/tsl/wakeField.js";
+import { WakeField as GLField } from "../../src/webgl2/wakeField.js";
 
 // Compare signed slopes and intensity before lighting or foam thresholding.
 export async function wakes() {

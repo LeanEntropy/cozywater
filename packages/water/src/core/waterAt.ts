@@ -11,11 +11,11 @@
 // baked map through its CPU twin (waterMap.ts mapBackedBodies): CPU == shader to 8-bit
 // precision, shown by tests/waterkit.spec.ts.
 //
-// Height = level + Gerstner swell x smoothstep(1.5, 8, depth). The shader also fades each
+// Height = level + Gerstner swell x smoothstep(1.5, 8, depth) + wind waves. The shader also fades each
 // wave between 25 and 50 wavelengths from the camera; this twin is camera-independent, so it
 // matches the picture within ~160 m of the camera (the shortest wave, 6.5 m x 25).
 
-import { swellHeight, type Wave } from "./params.js";
+import { swellHeight, type Wave, windShelter, windWaveHeight } from "./params.js";
 
 export interface WaterBody {
   readonly id: string;
@@ -34,6 +34,9 @@ export interface WaterBody {
    * its swell fades in (absent: 1.5 .. 8). The shader reads the same numbers (uWaveA/B, uSwellFade). */
   swellWaves?(): readonly Wave[];
   swellFade?(): readonly [number, number];
+  /** live wind waves: significant amplitude (m), wind direction and bank shelter (absent:
+   * none). The shader reads the same numbers (uWindWaves). */
+  windWaves?(): { readonly amp: number; readonly dirDeg: number; readonly shelter: number };
 }
 
 export interface WaterSample {
@@ -86,6 +89,7 @@ export function waterAt(
   const depth = b.depthAt(x, z);
   const [fx, fz] = b.flowAt(x, z);
   const s = b.flowSpeed();
+  const wind = b.windWaves?.();
   return {
     body: b.id,
     height:
@@ -96,7 +100,10 @@ export function waterAt(
         t,
         b.swellAmp() * swellFade(depth, ...(b.swellFade?.() ?? [1.5, 8])),
         b.swellWaves?.(),
-      ),
+      ) +
+      (wind
+        ? windWaveHeight(x, z, t, wind.amp * windShelter(depth, wind.shelter), wind.dirDeg)
+        : 0),
     depth,
     flowX: fx * s,
     flowZ: fz * s,

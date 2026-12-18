@@ -173,3 +173,12 @@ night wake glow (sea-glow) 0..1
 > **windDirDeg**: `number`
 
 wind direction in degrees (ripple drift, cat's-paw drift)
+
+***
+
+### windWaves
+
+> **windWaves**: `number`
+
+height multiplier of the short wind waves that displace the surface (1 = what the wind
+and fetch raise, 0 = a flat sheet with shaded ripples only)

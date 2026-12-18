@@ -1,15 +1,17 @@
 import * as T from "three";
 import type { InteractiveOptions } from "./core/interactive.js";
+import { lampInputs } from "./core/lamps.js";
 import type { InteractiveField } from "./webgl2/interactive.js";
 
 export type { Disturber, InteractiveOptions, WaterPoint } from "./core/interactive.js";
 
 import type { WaterBackend } from "./core/backend.js";
-import { deriveCalm } from "./core/params.js";
+
 import {
   calmAt,
   type Preset,
   type PresetInput,
+  presetWaves,
   type QualitySettings,
   quality,
   type Tier,
@@ -35,12 +37,18 @@ export interface WaterOptions extends HostOptions {
   optics?: {
     bentRay?: boolean;
     caustics?: "jacobian" | "tile";
+    /** Focused sunlight multiplier. Defaults to 1. */
+    causticStrength?: number;
     fineGlitter?: boolean;
     spectral?: boolean;
+    /** Local glints from unobstructed point lights above water. Fixed list, live transforms,
+     * colour and intensity. Uses inverse-square falloff independent of diffuse light range. */
+    lamps?: readonly T.PointLight[];
   };
 }
 export class Water extends WaterRenderer implements WaterBackend {
   readonly look: Preset;
+  private readonly lamps: ReturnType<typeof lampInputs>;
   private readonly host: WaterOptions;
   private readonly settings: QualitySettings;
   private readonly cleanup = new Map<T.Material, () => void>();
@@ -91,8 +99,16 @@ export class Water extends WaterRenderer implements WaterBackend {
     if (optics?.bentRay) mat.defines.CW_BENT = 1;
     if (optics?.caustics === "jacobian") mat.defines.CW_FOCUS = 1;
     if (optics?.caustics === "tile") mat.defines.CW_TILE = 1;
+    if (optics?.caustics)
+      mat.defines.CW_CAUSTIC_STRENGTH = Math.max(0, optics.causticStrength ?? 1);
     if (optics?.fineGlitter) mat.defines.CW_FINE = 1;
     if (optics?.spectral) mat.defines.CW_SPECTRAL = 1;
+    this.lamps = lampInputs(optics?.lamps);
+    if (this.lamps.length) {
+      mat.defines.CW_LAMPS = this.lamps.length;
+      mat.uniforms.uLampPos = { value: this.lamps.map((l) => l.position) };
+      mat.uniforms.uLampColor = { value: this.lamps.map((l) => l.radiance) };
+    }
     mat.level = this.reflection.level = level;
     mat.defaultDepth = MAP_DEPTH_RANGE;
     const shared = { cwWave: this.wave, cwFilm: this.film, cwSheet: this.sheet };
@@ -102,7 +118,12 @@ export class Water extends WaterRenderer implements WaterBackend {
     scene.add(this.mesh);
   }
   override addBody(body: WaterBody) {
-    return this.layers.add(body, this.settings.density);
+    // A body without its own wind shares the weather of the base water.
+    const wind = () => this.simulation.wind;
+    return this.layers.add(
+      body.windWaves ? body : { ...body, windWaves: wind },
+      this.settings.density,
+    );
   }
   override extend(hook: WaterHook, glsl: string, uniforms: Record<string, T.IUniform> = {}) {
     if (this.layers.count) this.layers.extend(hook, glsl, uniforms);
@@ -152,6 +173,7 @@ export class Water extends WaterRenderer implements WaterBackend {
     this.reflection.setSize(w, w / aspect);
     if (mirror.detailLayer !== undefined) this.reflection.detail = q.detail;
     this.options.sources.field.target.setSize(q.wake, q.wake);
+    if (this.setGrid(q.grid)) this.layers.setGeometry(this.mesh.geometry);
     this.mesh.material.setDetail(q.full ? "full" : "low");
     if (this.field) this.mesh.material.defines.CW_INTERACTIVE = 1;
   }
@@ -184,12 +206,15 @@ export class Water extends WaterRenderer implements WaterBackend {
     const { look, settings: q, time: t } = this.simulation;
     const s = look.shore;
     const calm = calmAt(look, t);
+    const forcing = presetWaves(look, t);
     this.setSurface({ ...look, calm }, t, {
       full: q.full,
       period: s.period,
+      forcing,
       reach: s.reach,
       shelf: s.shelf,
-      swell: deriveCalm(calm).swell * look.swell,
+      swell: forcing.swell * look.swell,
+      wind: this.simulation.wind,
       waves: 1,
       depthTint: this.white,
       absorption: 1,
@@ -199,7 +224,8 @@ export class Water extends WaterRenderer implements WaterBackend {
       const angle = T.MathUtils.degToRad(look.flowDirDeg);
       current.value.set(Math.cos(angle) * look.flowSpeed, Math.sin(angle) * look.flowSpeed);
     }
-    this.options.shore.shoreUniforms.shoreCycle.value.w = q.full ? s.run : Math.min(0.6, s.run);
+    this.options.shore.shoreUniforms.shoreCycle.value.w =
+      (q.full ? s.run : Math.min(0.6, s.run)) * forcing.strength;
     this.wave.value.set(
       (2 * Math.PI * s.period) / s.setPeriod,
       s.incidence,
@@ -214,7 +240,7 @@ export class Water extends WaterRenderer implements WaterBackend {
     );
     this.foam.value.set(1, s.erosion, shore.foam === false ? 0 : 1);
     if (shore.ramp?.sheet) this.sheet.value.set(shore.ramp.sheet);
-    this.options.shore.contacts.setFoam(s.rings, s.streaks);
+    this.options.shore.contacts.setFoam(s.rings, s.streaks, forcing.strength);
   }
   /** Call once before the host renders. Offscreen passes never run inside a mirror draw. */
   update(dt: number) {
@@ -223,6 +249,7 @@ export class Water extends WaterRenderer implements WaterBackend {
     const { renderer, scene, camera, reflection, wake } = this.host;
     camera.updateWorldMatrix(true, false);
     const { x, z } = camera.position;
+    for (const lamp of this.lamps) lamp.update();
     this.updateSurface();
     super.setLighting({ ...sceneLighting(scene), ...this.environment }, this.shoreWhite);
     this.field?.update(renderer, dt);
@@ -263,6 +290,13 @@ export class Water extends WaterRenderer implements WaterBackend {
   }
   applySwash(material: T.Material) {
     if (this.cleanup.has(material)) return;
+    if (this.host.shore?.swash !== false) {
+      const surface = this.mesh.material;
+      surface.transparent = true;
+      surface.forceSinglePass = true;
+      surface.defines.CW_SAND = 1;
+      surface.needsUpdate = true;
+    }
     const old = material.onBeforeCompile;
     const key = material.customProgramCacheKey;
     const cache = key.call(material);

@@ -1,11 +1,14 @@
 import { DataUtils, MathUtils } from "three";
 
-export const width = 16;
+/** Side of the sampled square in metres: room for a small boat's probes around the centre. */
+export const footprint = 4;
 const maxAge = 6;
 
 /** One transfer in flight. The completed grid stays in world space as the patch scrolls. */
 export class RippleSamples {
-  private readonly heights = new Float32Array(width * width);
+  /** Side of the sampled square in texels: the footprint, never under 16 or over 128. */
+  readonly width: number;
+  private readonly heights: Float32Array;
   private frame = 0;
   private captured = -Infinity;
   private requested = 0;
@@ -19,7 +22,11 @@ export class RippleSamples {
   constructor(
     private readonly cell: number,
     private readonly resolution: number,
-  ) {}
+  ) {
+    const texels = 2 * Math.ceil(footprint / cell / 2);
+    this.width = Math.min(resolution, 128, Math.max(16, texels));
+    this.heights = new Float32Array(this.width * this.width);
+  }
 
   tick(x: number, z: number) {
     this.frame++;
@@ -27,7 +34,8 @@ export class RippleSamples {
     this.z = z;
   }
 
-  async request(read: (offset: number) => Promise<Uint16Array>) {
+  /** `read` returns RGBA half floats of the `width` x `width` texels from (offset, offset). */
+  async request(read: (offset: number, width: number) => Promise<Uint16Array>) {
     if (this.disposed || this.busy || this.frame === this.requested) return;
     this.busy = true;
     const frame = this.frame,
@@ -35,7 +43,7 @@ export class RippleSamples {
       z = this.z;
     this.requested = frame;
     try {
-      const rgba = await read((this.resolution - width) / 2);
+      const rgba = await read((this.resolution - this.width) / 2, this.width);
       if (this.disposed || this.frame - frame >= maxAge) return;
       for (let i = 0; i < this.heights.length; i++) {
         const h = DataUtils.fromHalfFloat(rgba[i * 4] ?? 0);
@@ -57,6 +65,7 @@ export class RippleSamples {
     if (age >= maxAge) return 0;
     const u = (x - this.originX) / this.cell,
       v = (z - this.originZ) / this.cell;
+    const width = this.width;
     const edge = (width - 1) / 2;
     const margin = edge - Math.max(Math.abs(u), Math.abs(v));
     if (!(margin > 0)) return 0;

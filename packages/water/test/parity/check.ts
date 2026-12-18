@@ -1,9 +1,9 @@
-import { swellHeight } from "cozywater";
+import { swellHeight, windShelter, windWaveHeight } from "cozywater";
 import { bakeWaterMap, shoreAt, shoreDistance, shoreWave, WaterMapCPU } from "cozywater/bake";
 import * as T from "three";
 import { swellUniforms } from "../../src/core/params";
 import { MAP_DEPTH_RANGE } from "../../src/core/waterMap";
-import { MAP_SAMPLE_GLSL, SWELL_GLSL } from "../../src/shaders/surface.glsl";
+import { MAP_SAMPLE_GLSL, SWELL_GLSL, WIND_WAVES_GLSL } from "../../src/shaders/surface.glsl";
 import { shoreline } from "../../src/webgl2/swash";
 
 function parity() {
@@ -90,8 +90,62 @@ function parity() {
       });
     }
   }
+  // Wind waves: the shader chunk of both stages against the CPU twin, with the depth shelter
+  // read from the same map. Spacing 0 keeps every wave at full height, as a query does.
+  const windDeg = 30,
+    windAmp = 0.05,
+    shelter = 0.6;
+  const windMaterial = new T.ShaderMaterial({
+    uniforms: {
+      ...uniforms,
+      uWindWaves: {
+        value: new T.Vector4(
+          Math.cos((windDeg * Math.PI) / 180),
+          Math.sin((windDeg * Math.PI) / 180),
+          windAmp,
+          shelter,
+        ),
+      },
+    },
+    vertexShader: material.vertexShader,
+    fragmentShader: `
+  uniform float uTime;
+  ${MAP_SAMPLE_GLSL}
+  ${WIND_WAVES_GLSL}
+  void main(){
+   vec2 p=gl_FragCoord.xy*3.-17., slope;
+   float depth=mapSample(gl_FragCoord.xy).r*${MAP_DEPTH_RANGE}.0;
+   float h=windWaves(p,uWindWaves.z*windShelter(depth),0.,slope);
+   gl_FragColor=vec4(h,slope,0.);
+  }`,
+  });
+  plane.material = windMaterial;
+  let wind = 0,
+    windSlope = 0;
+  for (const t of times) {
+    uniforms.uTime.value = t;
+    renderer.setRenderTarget(target);
+    renderer.render(plane, new T.Camera());
+    renderer.readRenderTargetPixels(target, 0, 0, n, n, buffer);
+    for (let i = 0; i < n * n; i++) {
+      const u = (i % n) + 0.5,
+        v = Math.floor(i / n) + 0.5;
+      const x = u * 3 - 17,
+        z = v * 3 - 17;
+      const amp = windAmp * windShelter(cpu.sample(u, v).depth, shelter);
+      const h = (a: number, b: number) => windWaveHeight(a, b, t, amp, windDeg);
+      const d = 1e-3;
+      wind = Math.max(wind, Math.abs((buffer[4 * i] ?? NaN) - h(x, z)));
+      windSlope = Math.max(
+        windSlope,
+        Math.abs((buffer[4 * i + 1] ?? NaN) - (h(x + d, z) - h(x - d, z)) / (2 * d)),
+        Math.abs((buffer[4 * i + 2] ?? NaN) - (h(x, z + d) - h(x, z - d)) / (2 * d)),
+      );
+    }
+  }
+  windMaterial.dispose();
   for (const resource of [geometry, material, map, shore, target, renderer]) resource.dispose();
-  return { gpu, count: n * n * times.length, errors };
+  return { gpu, count: n * n * times.length, errors, wind, windSlope };
 }
 Object.assign(window, { parity });
 

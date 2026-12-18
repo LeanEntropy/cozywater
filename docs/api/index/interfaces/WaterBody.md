@@ -110,3 +110,28 @@ its swell fades in (absent: 1.5 .. 8). The shader reads the same numbers (uWaveA
 #### Returns
 
 readonly [`Wave`](Wave.md)[]
+
+***
+
+### windWaves()?
+
+> `optional` **windWaves**(): `object`
+
+live wind waves: significant amplitude (m), wind direction and bank shelter (absent:
+none). The shader reads the same numbers (uWindWaves).
+
+#### Returns
+
+`object`
+
+##### amp
+
+> `readonly` **amp**: `number`
+
+##### dirDeg
+
+> `readonly` **dirDeg**: `number`
+
+##### shelter
+
+> `readonly` **shelter**: `number`

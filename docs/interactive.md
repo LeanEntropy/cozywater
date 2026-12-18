@@ -34,7 +34,7 @@ Hosts that already manage the map, lights and reflection through `WaterRenderer`
 
 ## Optional buoyancy
 
-Pass `buoyancy: true` to `enableInteractive` to include recent ripple heights in `sample`, `heightAt`, `normalAt` and existing `Floater` probes. Depth and current are unchanged. This works best on small objects near the follow point.
+Pass `buoyancy: true` to `enableInteractive` to include recent ripple heights in `sample`, `heightAt`, `normalAt` and existing `Floater` probes. Depth and current are unchanged. The readback covers a 4 m square around the follow point (16 to 128 texels a side, by cell size): room for the probes of a small boat. Probes outside it read the analytic surface alone.
 
 Each update with new simulation data can request one 16 by 16 RGBA16F copy around the snapped centre (2 KiB, 2.5 m across at Medium). WebGL2 uses a pixel pack buffer and polls a fence with zero timeout on animation frames. WebGPU maps a 4 KiB staging buffer asynchronously due to row padding. Only one transfer per patch may be pending. Updates and queries never await it.
 

@@ -23,7 +23,15 @@ const { scene, water, controls, start, sun, renderer, params } = await stage(
     ramp: { sheet: "#b9eadb", shallow: "#21b6ad", deep: "#11446b", shelf: 2.3 },
   },
 );
-water.setPreset({ calm: 0.43, shelter: 0.28, rippleScale: 0.78, swell: 0.78, swellDepth: 2 });
+water.setPreset({
+  wind: 0.68,
+  calmRange: 0,
+  shore: { fetch: 1, distantSwell: 0.08 },
+  shelter: 0.28,
+  rippleScale: 0.78,
+  swell: 0.78,
+  swellDepth: 2,
+});
 controls.minDistance = 8;
 controls.maxPolarAngle = 1.32;
 

@@ -95,7 +95,7 @@
 
 #### contacts.setFoam
 
-> **setFoam**: (`r`, `s`) => `void`
+> **setFoam**: (`r`, `s`, `surf`) => `void`
 
 ##### Parameters
 
@@ -103,6 +103,7 @@
 | ------ | ------ |
 | `r` | `number` |
 | `s` | `number` |
+| `surf` | `number` |
 
 ##### Returns
 
@@ -160,6 +161,14 @@
 #### shoreUniforms.shoreRect.value
 
 > **value**: `Vector4`
+
+#### shoreUniforms.shoreStrength
+
+> **shoreStrength**: `object`
+
+#### shoreUniforms.shoreStrength.value
+
+> **value**: `number` = `1`
 
 #### shoreUniforms.tLace
 

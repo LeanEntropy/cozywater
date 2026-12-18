@@ -14,6 +14,30 @@ export function polarGrid(
     r += Math.max(minStep, r * k);
   }
   radii.push(rMax);
+  return rings(radii, segs);
+}
+
+/** The surface grid: square cells of `38.4 / segs` metres around the camera that grow with
+ * distance (arc = radial step), so a wave of a given length keeps the same samples per crest
+ * on every ring. Past the reach of the shortest waves (cells over 1.5 m) the rings open up as
+ * in polarGrid. userData.spacing = [least step, step per metre]: the shader's uGrid. */
+export function surfaceGrid(segs: number, rMax = 230): THREE.BufferGeometry {
+  const minStep = 38.4 / segs;
+  const perMetre = (2 * Math.PI) / segs;
+  const radii: number[] = [];
+  let r = minStep;
+  while (r < rMax) {
+    radii.push(r);
+    const cell = r * perMetre;
+    r += Math.max(minStep, cell * (1 + 9 * Math.min(1, Math.max(0, (cell - 1.5) / 3))));
+  }
+  radii.push(rMax);
+  const g = rings(radii, segs);
+  g.userData.spacing = [minStep, perMetre];
+  return g;
+}
+
+function rings(radii: number[], segs: number): THREE.BufferGeometry {
   const pos: number[] = [0, 0, 0];
   const idx: number[] = [];
   for (const rr of radii) {

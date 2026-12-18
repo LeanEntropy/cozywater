@@ -1,5 +1,7 @@
 import {
   HalfFloatType,
+  type Light,
+  type LightShadow,
   LinearMipmapLinearFilter,
   type Mesh,
   RenderTarget,
@@ -38,6 +40,15 @@ export class PlanarMirror extends MirrorCamera {
     const visible = mesh.visible;
     const clear = renderer.autoClear;
     mesh.visible = false;
+    // three redraws every automatic shadow map once per camera. The mirror reads
+    // the maps the main view draws, as the WebGL2 mirror does.
+    const paused: LightShadow[] = [];
+    scene.traverse((o) => {
+      const { isLight, castShadow, shadow } = o as Light & { shadow?: LightShadow };
+      if (!isLight || !castShadow || !shadow?.autoUpdate) return;
+      shadow.autoUpdate = false;
+      paused.push(shadow);
+    });
     try {
       opts.onBegin?.();
       try {
@@ -51,6 +62,7 @@ export class PlanarMirror extends MirrorCamera {
       }
     } finally {
       mesh.visible = visible;
+      for (const shadow of paused) shadow.autoUpdate = true;
     }
     return true;
   }

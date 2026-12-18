@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test, vi } from "vitest";
+
 test("rectangular water bake keeps bank depth, dry mask and downstream flow in CPU samples", async () => {
   const { bakeWaterMap, WaterMapCPU } = await import("cozywater/bake");
   const { waterAt } = await import("cozywater/bake");
@@ -75,7 +76,9 @@ test("first reflection clips at water level with either depth convention", async
         }
   mirror.dispose();
 });
-import { shoreDistance, shoreAt, shoreWave, shoreField } from "cozywater/bake";
+
+import { shoreAt, shoreDistance, shoreField, shoreWave } from "cozywater/bake";
+
 test("shore EDT matches brute-force distances on both sides including islands and empty rows", () => {
   const w = 13,
     h = 8,
@@ -304,46 +307,49 @@ test("contact handles invalidate a stationary window and preserve overlapping fo
 
 test("mooring swing and slow heave emit a faint packet without height discontinuities", () => {
   const w = new WakeSources(64);
-  let pose = {x:0,z:0};
-  w.addWakeSource({pose:()=>pose,footprint:"box",reserved:true});
-  const tick = t => w.update(0,0,t,()=>({x:0,z:0}));
+  let pose = { x: 0, z: 0 };
+  w.addWakeSource({ pose: () => pose, footprint: "box", reserved: true });
+  const tick = (t) => w.update(0, 0, t, () => ({ x: 0, z: 0 }));
   const [first] = w.field.inputs.packets.value;
   tick(0);
-  pose = {x:0,z:0,y:4};
-  tick(.1);
-  assert.equal(first.w,0);
-  pose = {x:.018,z:0,y:4.005};
-  tick(.2);
-  assert.ok(first.w>0 && first.w<.1);
+  pose = { x: 0, z: 0, y: 4 };
+  tick(0.1);
+  assert.equal(first.w, 0);
+  pose = { x: 0.018, z: 0, y: 4.005 };
+  tick(0.2);
+  assert.ok(first.w > 0 && first.w < 0.1);
   w.dispose();
 });
 
 test("box rings respond to heave and travel, detach, decay and reset on jumps", async () => {
   const T = await import("three");
-  const w = new WakeSources(64), object = new T.Object3D();
-  w.addWakeSource({object,footprint:"box",reserved:true});
-  const tick = t => w.update(0,0,t,()=>({x:0,z:0}));
-  const [first,second] = w.field.inputs.packets.value;
-  tick(0); tick(.1);
-  assert.equal(first.w,0);
-  object.position.y=.025;
-  tick(.2);
-  assert.ok(first.w>0);
-  object.position.x=.1;
-  tick(.3);
-  assert.equal(first.x,0);
-  assert.ok(first.z>0);
-  tick(.7); tick(1.1);
-  object.position.x=.25;
+  const w = new WakeSources(64),
+    object = new T.Object3D();
+  w.addWakeSource({ object, footprint: "box", reserved: true });
+  const tick = (t) => w.update(0, 0, t, () => ({ x: 0, z: 0 }));
+  const [first, second] = w.field.inputs.packets.value;
+  tick(0);
+  tick(0.1);
+  assert.equal(first.w, 0);
+  object.position.y = 0.025;
+  tick(0.2);
+  assert.ok(first.w > 0);
+  object.position.x = 0.1;
+  tick(0.3);
+  assert.equal(first.x, 0);
+  assert.ok(first.z > 0);
+  tick(0.7);
+  tick(1.1);
+  object.position.x = 0.25;
   tick(1.2);
-  assert.equal(first.x,.25);
-  assert.ok(second.w>0);
-  for(let i=13;i<=30;i++) tick(i/10);
-  assert.equal(first.w,0);
-  assert.equal(second.w,0);
-  object.position.x=60;
+  assert.equal(first.x, 0.25);
+  assert.ok(second.w > 0);
+  for (let i = 13; i <= 30; i++) tick(i / 10);
+  assert.equal(first.w, 0);
+  assert.equal(second.w, 0);
+  object.position.x = 60;
   tick(3.1);
-  assert.equal(first.w,0);
+  assert.equal(first.w, 0);
   w.dispose();
 });
 
@@ -846,33 +852,52 @@ test("WebGPU shore hook composes once, respects disabled swash and restores host
 test("Both renderers share the same samples, preset transitions, shore bakes and buoyancy", async () => {
   const gpu = await import("cozywater/webgpu");
   assert.equal(cw.Floater, gpu.Floater);
-  const options = {preset:"river", shore:{ source:{heightmap:(x,z)=>x+.2*z}, flow:(x,z)=>[x/8,z/8] }};
+  const options = {
+    preset: "river",
+    shore: { source: { heightmap: (x, z) => x + 0.2 * z }, flow: (x, z) => [x / 8, z / 8] },
+  };
   // Only the painted bed needs a browser. No pixels are read by these CPU assertions.
-  vi.stubGlobal("OffscreenCanvas",class {
-    getContext() {
-      return new Proxy({createRadialGradient:()=>({addColorStop(){}})}, {
-        get:(target,key)=>target[key]??(()=>{}),
-      });
-    }
-  });
-  const pair=[];
+  vi.stubGlobal(
+    "OffscreenCanvas",
+    class {
+      getContext() {
+        return new Proxy(
+          { createRadialGradient: () => ({ addColorStop() {} }) },
+          {
+            get: (target, key) => target[key] ?? (() => {}),
+          },
+        );
+      }
+    },
+  );
+  const pair = [];
   try {
     pair.push(new cw.Water(waterHost(options)));
     pair.push(new gpu.Water(waterHost(options)));
-    await Promise.all(pair.map(w=>w.ready));
-    for(const w of pair)w.setPreset({swell:.8,swellDepth:2,flowSpeed:1.4},{blend:1});
-    for(const tier of ["medium","high","low"]) {
-      await Promise.all(pair.map(w=>w.setQuality(tier)));
-      for(const dt of [0,.1,.25]){
-        for(const w of pair)w.update(dt);
-        const sample=w=>[-4,-1,1].map(x=>[w.sample(x,1),w.normalAt(x,1),w.velocityAt(x,1),w.shoreDistanceAt(x,1)]);
-        assert.deepEqual(sample(pair[0]),sample(pair[1]));
-        assert.deepEqual(pair[0].debugState(),pair[1].debugState());
+    await Promise.all(pair.map((w) => w.ready));
+    for (const w of pair) w.setPreset({ swell: 0.8, swellDepth: 2, flowSpeed: 1.4 }, { blend: 1 });
+    for (const tier of ["medium", "high", "low"]) {
+      await Promise.all(pair.map((w) => w.setQuality(tier)));
+      for (const dt of [0, 0.1, 0.25]) {
+        for (const w of pair) w.update(dt);
+        const sample = (w) =>
+          [-4, -1, 1].map((x) => [
+            w.sample(x, 1),
+            w.normalAt(x, 1),
+            w.velocityAt(x, 1),
+            w.shoreDistanceAt(x, 1),
+          ]);
+        assert.deepEqual(sample(pair[0]), sample(pair[1]));
+        assert.deepEqual(pair[0].debugState(), pair[1].debugState());
       }
     }
   } finally {
     vi.unstubAllGlobals();
-    for(const w of pair){w.dispose();assert.equal(w.mesh.parent,null);assert.throws(()=>w.update(0),/disposed/);}
+    for (const w of pair) {
+      w.dispose();
+      assert.equal(w.mesh.parent, null);
+      assert.throws(() => w.update(0), /disposed/);
+    }
   }
 });
 
@@ -891,4 +916,26 @@ test("optional shallow optics survive tier changes and stay off by default", asy
     }
     water.dispose();
   }
+});
+
+test("shore foam breaks into soft rounded patches instead of thin cell walls", async () => {
+  const { makeFoamTexture } = await import("../src/webgl2/textures.ts");
+  const tex = makeFoamTexture();
+  const { width, height, data } = tex.image;
+  // A bright bubble centre has a soft skirt in every direction. A bright
+  // point on a cell wall has dark neighbours across the wall.
+  const sample = (x, y) => data[4 * (((y + height) % height) * width + ((x + width) % width))];
+  let bright = 0;
+  let surrounded = 0;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (sample(x, y) < 200) continue;
+      bright++;
+      if (Math.min(sample(x - 1, y), sample(x + 1, y), sample(x, y - 1), sample(x, y + 1)) > 100)
+        surrounded++;
+    }
+  }
+  tex.dispose();
+  assert.ok(bright > width * height * 0.03 && bright < width * height * 0.3);
+  assert.ok(surrounded > bright * 0.9, "too many thin ridges");
 });

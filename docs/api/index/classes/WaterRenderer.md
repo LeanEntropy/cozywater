@@ -347,6 +347,24 @@ Returns false when disabled by the Low tier default.
 
 ***
 
+### setGrid()
+
+> **setGrid**(`segs`): `boolean`
+
+Rebuild the surface grid with `segs` segments around (QualitySettings.grid).
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `segs` | `number` |
+
+#### Returns
+
+`boolean`
+
+***
+
 ### setLighting()
 
 > **setLighting**(`env`, `shoreWhite?`): `void`

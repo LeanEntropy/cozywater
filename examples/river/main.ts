@@ -1,4 +1,4 @@
-﻿import * as T from "three";
+import * as T from "three";
 import { bank, floating, Model } from "../props";
 import { stage } from "../stage";
 
@@ -18,7 +18,9 @@ function center(z: number) {
 function flow(x: number, z: number): [number, number] {
   const dx = (center(z + 0.1) - center(z - 0.1)) * 5;
   const speed = T.MathUtils.lerp(1.5, 0.6, T.MathUtils.smoothstep(Math.abs(x - center(z)), 0, 5));
-  const dz = speed / Math.hypot(dx, 1);
+  // Bed friction slows the margins, leaving fast riffles on submerged shoals.
+  const depth = Math.max(0, -valley(x, z));
+  const dz = (speed * T.MathUtils.smoothstep(depth, 0, 0.95)) / Math.hypot(dx, 1);
   return [dx * dz, dz];
 }
 function valley(x: number, z: number) {

@@ -32,6 +32,7 @@
 - [WaterPoint](interfaces/WaterPoint.md)
 - [WaterSample](interfaces/WaterSample.md)
 - [Wave](interfaces/Wave.md)
+- [WindWave](interfaces/WindWave.md)
 
 ## Type Aliases
 
@@ -51,6 +52,7 @@
 - [presets](variables/presets.md)
 - [SWELL](variables/SWELL.md)
 - [tiers](variables/tiers.md)
+- [WIND\_WAVES](variables/WIND_WAVES.md)
 
 ## Functions
 
@@ -58,6 +60,12 @@
 - [calmAt](functions/calmAt.md)
 - [createShore](functions/createShore.md)
 - [deriveCalm](functions/deriveCalm.md)
+- [presetWaves](functions/presetWaves.md)
+- [presetWindWaves](functions/presetWindWaves.md)
 - [quality](functions/quality.md)
 - [resolvePreset](functions/resolvePreset.md)
 - [swellHeight](functions/swellHeight.md)
+- [waveForcing](functions/waveForcing.md)
+- [windShelter](functions/windShelter.md)
+- [windWaveAmplitude](functions/windWaveAmplitude.md)
+- [windWaveHeight](functions/windWaveHeight.md)

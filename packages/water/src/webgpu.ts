@@ -11,7 +11,13 @@ export type { Disturber, InteractiveOptions, WaterPoint } from "./core/interacti
 import * as T from "three";
 import type { NodeMaterial, WebGPURenderer } from "three/webgpu";
 import type { WaterBackend } from "./core/backend.js";
-import { type PresetInput, type QualitySettings, quality, type Tier } from "./core/presets.js";
+import {
+  type PresetInput,
+  presetWaves,
+  type QualitySettings,
+  quality,
+  type Tier,
+} from "./core/presets.js";
 import { QuerySurface } from "./core/querySurface.js";
 import { type HostOptions, Simulation } from "./core/simulation.js";
 import { SceneTracker } from "./core/sources.js";
@@ -19,7 +25,7 @@ import { PlanarMirror } from "./tsl/reflection.js";
 import { surface } from "./tsl/surface.js";
 import { WakeField } from "./tsl/wakeField.js";
 import { createContacts } from "./webgl2/contacts.js";
-import { polarGrid } from "./webgl2/grid.js";
+import { surfaceGrid } from "./webgl2/grid.js";
 import { sceneLighting } from "./webgl2/lighting.js";
 import type { WaterEnv } from "./webgl2/waterMaterial.js";
 
@@ -29,6 +35,18 @@ export type { ShoreOptions } from "./core/simulation.js";
 export type { WaterEnv };
 export interface WaterOptions extends HostOptions {
   renderer: WebGPURenderer;
+  /** Experimental shallow water optics. All features default to off. */
+  optics?: {
+    bentRay?: boolean;
+    caustics?: "tile";
+    /** Focused sunlight multiplier. Defaults to 1. */
+    causticStrength?: number;
+    fineGlitter?: boolean;
+    spectral?: boolean;
+    /** Local glints from unobstructed point lights above water. Fixed list, live transforms,
+     * colour and intensity. Uses inverse-square falloff independent of diffuse light range. */
+    lamps?: readonly T.PointLight[];
+  };
 }
 
 export class Water extends QuerySurface implements WaterBackend {
@@ -70,8 +88,9 @@ export class Water extends QuerySurface implements WaterBackend {
     this.contacts = createContacts(sim.bounds, { tShore: this.shore });
     this.addObstacle = this.contacts.addObstacle;
     this.mirror = new PlanarMirror(host);
-    this.nodes = surface(sim, this.contacts, this.mirror, sources.field);
-    this.mesh = new T.Mesh(polarGrid(24, 230, 0.23, 0.32, 1.15), this.nodes.material);
+    this.nodes = surface(sim, this.contacts, this.mirror, sources.field, host.optics);
+    this.mesh = new T.Mesh(surfaceGrid(sim.settings.grid), this.nodes.material);
+    this.nodes.setGrid(this.mesh.geometry);
     this.mesh.visible = false;
     this.mesh.renderOrder = 1;
     host.scene.add(this.mesh);
@@ -103,6 +122,11 @@ export class Water extends QuerySurface implements WaterBackend {
     if (typeof tier === "string") this.tier = tier;
     Object.assign(q, quality(tier, q));
     this.sources.field.target.setSize(q.wake, q.wake);
+    if (this.mesh.geometry.userData.segs !== q.grid) {
+      this.mesh.geometry.dispose();
+      this.mesh.geometry = surfaceGrid(q.grid);
+      this.nodes.setGrid(this.mesh.geometry);
+    }
     const source = this.host.shore?.source;
     if (source && ("sdf" in source || ("resolution" in source && source.resolution !== undefined)))
       return;
@@ -164,7 +188,11 @@ export class Water extends QuerySurface implements WaterBackend {
     this.mesh.visible = true;
     this.nodes.update({ ...sceneLighting(scene), ...this.environment }, this.shoreWhite);
     this.nodes.planar.value = this.mirror.render(this.mesh, sim.settings) ? 1 : 0;
-    this.contacts.setFoam(this.look.shore.rings, this.look.shore.streaks);
+    this.contacts.setFoam(
+      this.look.shore.rings,
+      this.look.shore.streaks,
+      presetWaves(this.look, sim.time).strength,
+    );
     this.contacts.updateContacts(x, z, this.density, () => {});
     this.field?.update(this.host.renderer, dt);
     if (wake !== false) {
@@ -179,6 +207,12 @@ export class Water extends QuerySurface implements WaterBackend {
   /** Composite the water sheet over illuminated terrain before fog. */
   applyShore(material: NodeMaterial) {
     if (this.disposed) throw Error("Water disposed");
+    if (this.host.shore?.swash !== false) {
+      this.nodes.sand.value = 1;
+      this.mesh.material.transparent = true;
+      this.mesh.material.forceSinglePass = true;
+      this.mesh.material.needsUpdate = true;
+    }
     this.nodes.film.apply(material);
   }
   debugState() {

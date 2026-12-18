@@ -293,6 +293,13 @@ Returns false when disabled by the Low tier default.
 
 > **full**: `boolean`
 
+###### quality.grid
+
+> **grid**: `number`
+
+Segments around the surface grid. The spacing near the camera is 38.4 / grid metres,
+which sets the shortest wind wave the mesh can carry.
+
 ###### quality.mirror
 
 > **mirror**: `number`
@@ -579,6 +586,28 @@ Returns false when disabled by the Low tier default.
 #### Implementation of
 
 `WaterBackend.setEnvironment`
+
+***
+
+### setGrid()
+
+> **setGrid**(`segs`): `boolean`
+
+Rebuild the surface grid with `segs` segments around (QualitySettings.grid).
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `segs` | `number` |
+
+#### Returns
+
+`boolean`
+
+#### Inherited from
+
+[`WaterRenderer`](WaterRenderer.md).[`setGrid`](WaterRenderer.md#setgrid)
 
 ***
 

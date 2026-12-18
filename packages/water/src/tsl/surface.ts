@@ -1,8 +1,11 @@
 import {
   cameraPosition,
+  dFdx,
+  dFdy,
   exp,
   Fn,
   float,
+  fwidth,
   If,
   mix,
   modelWorldMatrix,
@@ -28,8 +31,9 @@ import {
   Vector2,
   Vector4,
 } from "three/webgpu";
-import { deriveCalm, swellUniforms } from "../core/params.js";
-import { calmAt } from "../core/presets.js";
+import { lampInputs } from "../core/lamps.js";
+import { deriveCalm, swellUniforms, WIND_WAVE_FADE, windWaveTable } from "../core/params.js";
+import { calmAt, presetWaves } from "../core/presets.js";
 import { mappedFlow, type Simulation } from "../core/simulation.js";
 import { MAP_DEPTH_RANGE } from "../core/waterMap.js";
 import { bedTexture, DEFAULT_BED } from "../webgl2/bed.js";
@@ -47,7 +51,9 @@ export function surface(
   contacts: Parameters<typeof shoreline>[1],
   reflectionPass: PlanarMirror,
   field: WakeField,
+  optics: import("../webgpu.js").WaterOptions["optics"] = {},
 ) {
+  const lamps = lampInputs(optics.lamps);
   const wakeRect = uniform(field.rect),
     wakeMap = texture(field.target.texture),
     glow = uniform(new Color()),
@@ -59,6 +65,7 @@ export function surface(
     distort = uniform(0);
   const bands = shoreline(sim, contacts);
   const material = new MeshBasicNodeMaterial();
+  const sand = uniform(0);
   material.side = DoubleSide;
   material.fog = false;
   const { bounds: b, host } = sim;
@@ -104,6 +111,28 @@ export function surface(
     shelter = uniform(0),
     breath = uniform(0);
   const waves = swellUniforms();
+  // Wind waves: the same table and formula as surface.glsl.ts and params.ts windWaveHeight().
+  const windWave = uniform(new Vector4(1, 0, 0, 0)),
+    grid = uniform(new Vector2(0.2, 0.0327));
+  type Scalar = Node<"float">;
+  const windShelter = (depth: Scalar) =>
+    smoothstep(0.05, 0.5, depth).mul(mix(1, smoothstep(0.2, 3, depth), windWave.w.mul(0.5)));
+  const windWaves = (xz: Node<"vec2">, amp: Scalar, spacing: Scalar) => {
+    let height: Scalar = float(0);
+    let slope: Node<"vec2"> = vec2(0);
+    for (const v of windWaveTable) {
+      const d = vec2(
+        windWave.x.mul(v.cos).sub(windWave.y.mul(v.sin)),
+        windWave.x.mul(v.sin).add(windWave.y.mul(v.cos)),
+      );
+      const fade = smoothstep(v.length * WIND_WAVE_FADE[0], v.length * WIND_WAVE_FADE[1], spacing);
+      const A = amp.mul(v.amp).mul(fade.oneMinus());
+      const th = xz.dot(d).mul(v.k).sub(clock.mul(v.omega)).add(v.phase);
+      height = height.add(A.mul(th.sin()));
+      slope = slope.add(d.mul(A.mul(v.k).mul(th.cos())));
+    }
+    return { height, slope };
+  };
   const initial = modelWorldMatrix.mul(vec4(positionGeometry, 1)).xz;
   const sample = (p: typeof initial) => {
     const uv = p.sub(vec2(rect.x, rect.y)).mul(vec2(rect.z, rect.w));
@@ -136,6 +165,14 @@ export function surface(
       const slope = dir.mul(A.mul(a.z).mul(th.cos()));
       normal.subAssign(vec3(slope.x, A.mul(a.z * w.z).mul(th.sin()), slope.y));
     });
+    // Real height where the grid can carry the wave (CPU twin: waterAt).
+    const lift = windWaves(
+      modelWorldMatrix.mul(vec4(p, 1)).xz,
+      windWave.z.mul(windShelter(depth)),
+      positionGeometry.xz.length().mul(grid.y).max(grid.x),
+    );
+    p.y.addAssign(lift.height);
+    normal.subAssign(vec3(lift.slope.x, 0, lift.slope.y));
     if (patch) p.y.addAssign(patch.sample(modelWorldMatrix.mul(vec4(p, 1)).xz).x);
     vertexNormal.assign(normal);
     return p;
@@ -164,6 +201,8 @@ export function surface(
         const slope = dir.mul(A.mul(th.cos()));
         n0.subAssign(vec3(slope.x, A.mul(w.z).mul(th.sin()), slope.y));
       });
+      const lit = windWaves(p, windWave.z.mul(windShelter(depth)), fp.x.max(fp.y)).slope;
+      n0.subAssign(vec3(lit.x, 0, lit.y));
     }).Else(() => {
       n0.assign(vertexNormal);
     });
@@ -226,27 +265,31 @@ export function surface(
     const drops = vec3(0).toVar();
     If(rainK.greaterThan(0.001), () => {
       for (const i of [0, 1]) {
-        const g = p.div(0.85).add(vec2(i * 0.37, i * 0.61));
+        const g = p.div(0.43 + i * 0.11).add(vec2(i * 0.37, i * 0.61));
         const id = g.floor().add(i * 17);
         const h = vec3(id, id.x).mul(0.1031).fract();
         const hash = h.add(h.dot(h.yzx.add(33.33)));
         const seed = hash.x.add(hash.y).mul(hash.z).fract();
-        const centre = vec2(13.7, 71.3).mul(seed).fract().sub(0.5).mul(0.5);
-        const age = clock.mul(0.85).add(seed).fract();
+        const cycle = clock.mul(seed.mul(0.45).add(0.81)).add(seed);
+        const shift = vec2(0.618, 0.414).mul(cycle.floor());
+        const centre = vec2(13.7, 71.3).mul(seed).add(shift).fract().sub(0.5).mul(0.32);
+        const age = cycle.fract();
         const delta = g.fract().sub(0.5).sub(centre);
         const radius = delta.length();
-        const offset = radius.sub(age.mul(0.42));
-        const life = age.oneMinus();
-        const x = offset.div(0.12);
+        const offset = radius.sub(age.mul(0.36));
+        const life = age
+          .mul(age)
+          .oneMinus()
+          .mul(smoothstep(0, 0.07, age));
+        const x = offset.div(0.15);
         const bump = x.mul(x).oneMinus().max(0);
         const ring = offset
-          .mul(55)
+          .mul(74)
           .sin()
           .mul(bump)
           .mul(bump)
           .mul(life)
-          .mul(life)
-          .mul(smoothstep(0.35, 0.5, radius).oneMinus());
+          .mul(smoothstep(0.27, 0.34, radius).oneMinus());
         drops.addAssign(vec3(delta.div(radius.max(0.001)).mul(ring), ring.abs()).mul(rainK));
       }
     });
@@ -257,12 +300,21 @@ export function surface(
         : wakeUV.sub(0.5).abs().lessThan(0.5).all().select(wakeMap.sample(wakeUV), vec4(0));
     let wk = field.rgb;
     let facingWake = wk.xy.dot(V.xz.mul(3.2).sub(L.xz.mul(2)));
+    let glint: Node<"float"> = float(0);
     let focusGain: Node<"float"> = float(1);
     if (patch) {
       const local = patch.sample(p);
       facingWake = facingWake.mul(local.w.oneMinus());
       const focus = local.x.mul(11).sub(local.yz.dot(L.xz).mul(3.2));
       focusGain = focus.div(focus.abs().mul(1.65).add(1)).mul(mapped.a.mul(0.45).add(0.55)).add(1);
+      if (optics.spectral) {
+        const band = local.x.abs();
+        const breakup = ripple.sample(p.div(1.65).add(clock.mul(0.012))).b;
+        glint = smoothstep(0.004, 0.033, local.yz.dot(V.xz))
+          .mul(smoothstep(0.18, 0.67, breakup))
+          .mul(smoothstep(0, fwidth(band).add(0.00125), band).oneMinus())
+          .mul(0.84);
+      }
       const steep = local.yz.length();
       const tilt = local.yz.mul(float(2.25).div(steep.mul(4).add(1)));
       const lace = smoothstep(0.12, 0.35, steep)
@@ -276,12 +328,25 @@ export function surface(
       phase.mul(2).sub(1).abs().mul(speed.greaterThan(0.001).select(1, 0)),
     )
       .mul(strength.mul(0.32))
-      .add(drops.xy.mul(0.6))
+      .add(drops.xy.mul(0.19))
       .add(wk.xy)
       .add(bank.gb.mul(2).sub(1).mul(crest.mul(0.12)));
     const rough = rippleAmount.add(rainK.mul(0.5)).add(wk.xy.length().mul(2)).saturate();
     const ns = n0.normalize();
-    const n = ns.sub(vec3(slope.x, 0, slope.y)).normalize();
+    let n = ns.sub(vec3(slope.x, 0, slope.y)).normalize();
+    if (optics.fineGlitter) {
+      const detail = ripple
+        .sample(p.div(1.7).add(clock.mul(vec2(0.033, -0.027))))
+        .xy.mul(2)
+        .sub(1);
+      n = n
+        .add(
+          vec3(detail.x, 0, detail.y)
+            .mul(0.038)
+            .mul(smoothstep(0.008, 0.06, fwidth(p).length()).oneMinus()),
+        )
+        .normalize();
+    }
     const fresnel = pow(n.dot(V).max(0).add(rough.mul(0.14)).min(1).oneMinus(), 5)
       .mul(0.98)
       .add(0.02);
@@ -300,9 +365,17 @@ export function surface(
     const tilt = n.xz.sub(ns.xz.mul(0.5));
     const side = tilt.dot(vec2(fw.y.negate(), fw.x)).mul(V.y.mul(0.75).add(0.25));
     const offset = vec2(side, tilt.dot(fw)).mul(distort.mul(0.42));
-    const uvMirror = projected.xy.div(projected.w.max(0.00001)).add(offset).clamp(0.002, 0.998);
+    const flat = projected.xy.div(projected.w.max(0.00001));
+    const uvMirror = flat.add(optics.spectral ? offset.mul(0.44) : offset).clamp(0.002, 0.998);
     const bias = blur.add(mask.mul(mirror).mul(1.6)).add(rough.mul(3));
-    const reflected = reflectionMap.sample(vec2(uvMirror.x, uvMirror.y.oneMinus())).bias(bias).rgb;
+    const lookup = reflectionMap.sample(vec2(uvMirror.x, uvMirror.y.oneMinus()));
+    const spread = blur.mul(0.45).add(rough).add(mask.mul(mirror).mul(1.6)).exp2();
+    const flatUV = vec2(flat.x, flat.y.oneMinus());
+    const reflected = (
+      optics.spectral
+        ? lookup.grad(dFdx(flatUV).mul(spread), dFdy(flatUV).mul(spread))
+        : lookup.bias(bias)
+    ).rgb;
     const refl = mix(
       mix(analytic, reflected, planar),
       mix(horizon, sky, 0.4),
@@ -322,7 +395,15 @@ export function surface(
       .add(sun.rgb.mul(shallow.rgb).mul(0.04).mul(ns.dot(L).max(0)).mul(mapped.a))
       .add(sun.rgb.mul(shallow.rgb).mul(transmission));
     const cosT = float(1).sub(V.y.mul(V.y).oneMinus().div(1.777)).sqrt();
-    const scene = opaqueHit(depth, V, n, eye.length(), DEFAULT_BED.refract);
+    const scene = opaqueHit(
+      depth,
+      V,
+      n,
+      eye.length(),
+      DEFAULT_BED.refract,
+      optics.bentRay,
+      optics.spectral,
+    );
     const visibility = visibilityAt(scene.hit, cosT, absorb);
     const bedXZ = p.add(
       n.xz
@@ -340,21 +421,44 @@ export function surface(
       .mul(bodyLight.mul(0.9).add(sunlight.mul(0.22)))
       .mul(DEFAULT_BED.gain)
       .toVar();
-    If(caustics.greaterThan(0).and(eye.length().lessThan(60)).and(depth.lessThan(1.5)), () => {
-      const a = ripple.sample(bedXZ.div(4.1).add(clock.mul(vec2(0.021, 0.013)))).b;
-      const b = ripple.sample(bedXZ.div(2.9).sub(clock.mul(vec2(0.017, -0.011)))).a;
-      const beam = a
-        .sub(b)
-        .abs()
-        .oneMinus()
-        .pow(14)
-        .mul(caustics)
-        .mul(smoothstep(25, 60, eye.length()).oneMinus())
-        .mul(smoothstep(0.6, 3, depth).mul(0.7).oneMinus());
-      lit.addAssign(bedColor.mul(sunlight).mul(beam));
-    });
+    let receiver = scene.color;
+    if (optics.caustics) {
+      const pool = p.sub(V.xz.mul(scene.hit).div(V.y.max(0.01))).add(L.xz.mul(scene.hit).mul(0.67));
+      const slope = ripple
+        .sample(pool.div(6).add(clock.mul(vec2(0.024, -0.019))))
+        .level(float(1))
+        .rg.add(ripple.sample(pool.div(4.2).add(clock.mul(vec2(-0.018, 0.013)))).level(float(1)).rg)
+        .sub(1);
+      const q = pool.mul(1.95).add(slope.mul(0.21));
+      const a = ripple.sample(q.div(5.2).add(clock.mul(vec2(0.012, -0.009)))).level(float(0)).b;
+      const b = ripple.sample(q.div(3.9).add(clock.mul(vec2(-0.021, 0.016)))).level(float(0)).a;
+      const beam = exp(a.sub(b).abs().mul(-39))
+        .mul(4)
+        .mul(smoothstep(0.65, 1.85, scene.hit).oneMinus())
+        .mul(smoothstep(0.02, 0.22, scene.hit))
+        .mul(smoothstep(12, 40, eye.length()).oneMinus());
+      const light = sunlight
+        .mul(beam)
+        .mul(1.18 * Math.max(0, optics.causticStrength ?? 1))
+        .add(1);
+      lit.mulAssign(light);
+      receiver = receiver.mul(light);
+    } else
+      If(caustics.greaterThan(0).and(eye.length().lessThan(60)).and(depth.lessThan(1.5)), () => {
+        const a = ripple.sample(bedXZ.div(4.1).add(clock.mul(vec2(0.021, 0.013)))).b;
+        const b = ripple.sample(bedXZ.div(2.9).sub(clock.mul(vec2(0.017, -0.011)))).a;
+        const beam = a
+          .sub(b)
+          .abs()
+          .oneMinus()
+          .pow(14)
+          .mul(caustics)
+          .mul(smoothstep(25, 60, eye.length()).oneMinus())
+          .mul(smoothstep(0.6, 3, depth).mul(0.7).oneMinus());
+        lit.addAssign(bedColor.mul(sunlight).mul(beam));
+      });
     const bedK = smoothstep(DEFAULT_BED.edgeLoM, DEFAULT_BED.edgeHiM, depth).max(scene.weight);
-    const under = mix(body, mix(lit, scene.color, scene.weight), visibility);
+    const under = mix(body, mix(lit, receiver, scene.weight), visibility);
     const clear = smoothstep(1.45, 2.65, scene.hit)
       .oneMinus()
       .mul(smoothstep(0.045, 0.28, V.y))
@@ -362,8 +466,8 @@ export function surface(
     // At the shallow edge the painted bed fades out. The remaining
     // water column scatters only the fraction absorbed on the return path.
     const column = exp(absorb.mul(depth.div(cosT.max(0.05)).add(depth)).negate()).oneMinus();
-    const water = mix(
-      mix(body.mul(column), refl, F).add(horizon.rgb.mul(drops.z).mul(0.12)),
+    let water = mix(
+      mix(body.mul(column), refl, F),
       mix(
         mix(under, under.mul(vec3(0.57, 1.18, 1.07)).add(body.mul(0.22)), clear),
         refl,
@@ -371,6 +475,34 @@ export function surface(
       ),
       bedK,
     );
+    if (optics.spectral) {
+      const path = scene.hit.mul(absorb).mul(cosT.reciprocal().add(1));
+      const pass = exp(vec3(-1.48, -0.74, -0.62).mul(path)).mul(
+        smoothstep(0.65, 2.5, scene.hit).oneMinus(),
+      );
+      const scatter = mix(
+        mix(shallow, deep, smoothstep(0.25, 2.45, scene.hit)).mul(bodyLight),
+        body,
+        smoothstep(1.6, 2.5, scene.hit),
+      );
+      const floorLight = mix(lit, receiver, scene.weight).mul(1.38);
+      const luma = vec3(0.21, 0.72, 0.07);
+      const bounce = smoothstep(0.005, 0.23, floorLight.dot(luma));
+      const through = mix(scatter.mul(mix(0.48, 1, bounce)), floorLight, pass);
+      const gloss = pow(n.dot(V).saturate().oneMinus(), 5)
+        .mul(0.962)
+        .add(0.038)
+        .mul(reflection)
+        .saturate();
+      const shade = smoothstep(0.025, 0.25, refl.dot(luma))
+        .oneMinus()
+        .mul(0.76)
+        .mul(smoothstep(1, 3, reflection))
+        .mul(planar);
+      water = mix(water, mix(through, refl, mix(gloss, 1, shade)), bedK);
+    }
+    // Keep the surface glint even where the bed replaces the whole column.
+    water = mix(water, horizon.rgb, drops.z.mul(0.3).saturate());
     const shelf = smoothstep(shelfDepth.sub(0.7), shelfDepth.add(0.55), depth.max(dist.mul(0.41)));
     const tint = mix(
       shallow.rgb.mul(vec3(0.55, 1.28, 1.08)),
@@ -390,7 +522,8 @@ export function surface(
       refl,
       pow(V.y.saturate().oneMinus(), 4).mul(0.18).add(0.012),
     );
-    const base = mix(ramp, foot, join.mul(0.89)).mul(
+    const surfaceColor = mix(ramp, foot, join.mul(mix(0.89, 0.12, sand)));
+    const base = (optics.spectral ? mix(surfaceColor, horizon, glint) : surfaceColor).mul(
       facingWake.div(facingWake.abs().mul(1.65).add(1)).add(1),
     );
     const spec = pow(n.dot(L.add(V).normalize()).max(0), shine)
@@ -398,12 +531,57 @@ export function surface(
       .div(70)
       .min(3)
       .mul(0.6);
-    const highlight = sun
+    let highlight = sun
       .mul(spec)
       .mul(glitter)
       .mul(smoothstep(0.02, 0.12, strength.mul(0.4).add(wk.xy.length().mul(0.3))))
       .mul(mapped.a)
       .mul(smoothstep(-0.02, 0.05, L.y));
+    if (optics.fineGlitter) {
+      const dx = dFdx(n),
+        dy = dFdy(n);
+      const width = dx.dot(dx).add(dy.dot(dy)).mul(0.45).add(0.00024);
+      const nh = n
+        .dot(
+          L.add(V)
+            .add(vec3(0, 0.000001, 0))
+            .normalize(),
+        )
+        .max(0);
+      const d = width.sub(1).mul(nh).mul(nh).add(1);
+      highlight = sun
+        .mul(glitter)
+        .mul(mapped.a)
+        .mul(width.mul(0.024).div(d.mul(d).mul(Math.PI)).min(18))
+        .mul(smoothstep(0, 0.1, L.y));
+    }
+    const across = vec2(V.z.negate(), V.x);
+    const grain = ripple.sample(p.div(1.35).add(clock.mul(0.012))).g;
+    const facet = mix(1, smoothstep(0.41, 0.61, grain).mul(1.55).add(0.09), rough);
+    for (const lamp of lamps) {
+      const ray = uniform(lamp.position).sub(positionWorld);
+      const d2 = ray.dot(ray).max(0.001);
+      // Match the rough-water tilt average in the WebGL2 lamp lobe.
+      const meanRay = vec3(V.x.negate(), V.y, V.z.negate());
+      const error = ray.div(d2.sqrt()).sub(mix(R, meanRay, rough.mul(0.59)));
+      const spread = mix(0.025, 0.18, rough);
+      const offAxis = ray.xz.div(d2.sqrt()).dot(across);
+      const weight = exp(
+        error.xz
+          .dot(error.xz)
+          .mul(mix(-670, -195, rough))
+          .sub(offAxis.mul(offAxis).mul(mix(320, 935, rough)))
+          .sub(error.y.mul(error.y).div(spread.mul(spread))),
+      );
+      highlight = highlight.add(
+        uniform(lamp.radiance)
+          .mul(weight)
+          .mul(facet)
+          .mul(18)
+          .div(d2.add(8))
+          .mul(smoothstep(0, 0.2, ray.y)),
+      );
+    }
     const coverage = bands.coverage(
       p,
       dist,
@@ -439,7 +617,7 @@ export function surface(
         fog,
         exp(eye.dot(eye).mul(density).mul(density).negate()).oneMinus(),
       ),
-      1,
+      mix(1, smoothstep(0, 0.18, depth), sand),
     );
   });
   function setPatch(field?: InteractiveField) {
@@ -450,6 +628,7 @@ export function surface(
   }
   setPatch();
   function update(env: WaterEnv, shoreWhite: number) {
+    for (const lamp of lamps) lamp.update();
     bands.update();
     shoreLight.value.copy(env.bodyLight).lerp(white, shoreWhite);
     const k = sim.look,
@@ -457,7 +636,9 @@ export function surface(
     glow.value.set(k.glowColor).multiplyScalar(k.wakeGlow);
     wakeFoam.value = k.wakeFoam;
     clock.value = sim.time;
-    swell.value = d.swell * k.swell;
+    swell.value = presetWaves(k, sim.time).swell * k.swell;
+    const wr0 = (sim.wind.dirDeg * Math.PI) / 180;
+    windWave.value.set(Math.cos(wr0), Math.sin(wr0), sim.wind.amp, sim.wind.shelter);
     fade.value = k.swellDepth;
     shallow.value.set(k.shallow);
     deep.value.set(k.deep);
@@ -498,12 +679,30 @@ export function surface(
     density.value = env.fogDensity;
   }
   return {
-    film: terrainFilm(sim, bands, shore, ripple, sheet.rgb, shoreLight.rgb, horizon.rgb, sky.rgb),
+    sand,
+    film: terrainFilm(
+      sim,
+      bands,
+      shore,
+      ripple,
+      sheet.rgb,
+      shoreLight.rgb,
+      horizon.rgb,
+      sky.rgb,
+      sun.rgb,
+      light.xyz,
+      glitter,
+      map,
+    ),
     planar,
     map,
     shore,
     material,
     setPatch,
+    /** Spacing of the surface grid (grid.ts surfaceGrid). */
+    setGrid(geometry: { userData: Record<string, unknown> }) {
+      grid.value.fromArray(geometry.userData.spacing as [number, number]);
+    },
     update,
     dispose() {
       bands.dispose();
