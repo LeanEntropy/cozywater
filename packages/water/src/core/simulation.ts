@@ -15,6 +15,7 @@ import {
   type Tier,
 } from "./presets.js";
 import { WaterQueries } from "./queries.js";
+import { SURF_HEIGHT, type SurfShape, surfWave } from "./surf.js";
 import type { WaterBody } from "./waterAt.js";
 import type { MapRect } from "./waterMap.js";
 export interface ShoreOptions extends Omit<BakeOptions, "level" | "density"> {
@@ -94,6 +95,10 @@ export class Simulation {
   readonly queries: WaterQueries;
   readonly bounds: MapRect;
   time = 0;
+  /** Surf cycles, integrated at the forcing frequency (core/surf.ts). */
+  cycles = 0;
+  /** Crest height (m) of an average surf wave in the current frame. */
+  private surfFrame = 0;
   /** Wind waves of the current frame, shared by height queries and the surface shader. */
   readonly wind = { amp: 0, dirDeg: 0, shelter: 0 };
   private transition?: { from: Preset; to: Preset; duration: number; elapsed: number } | undefined;
@@ -112,6 +117,7 @@ export class Simulation {
       swellAmp: () => presetWaves(look, this.time).swell * look.swell,
       swellFade: () => [look.swellDepth * 0.1875, look.swellDepth],
       windWaves: () => this.wind,
+      surfAt: (x, z, depth, t) => this.surfAt(x, z, depth, t),
     });
     if (!mappedFlow(shore))
       queries.direction = () => {
@@ -151,8 +157,41 @@ export class Simulation {
       if (k >= 1) this.transition = undefined;
     }
 
+    const forcing = presetWaves(this.look, this.time);
+    const rate = forcing.frequency / this.look.shore.period;
+    this.cycles = dt < 0.5 ? this.cycles + dt * rate : this.time * rate;
+    this.surfFrame = (SURF_HEIGHT * this.look.shore.amplitude * forcing.strength) / 0.35;
     this.queries.time = this.time;
     Object.assign(this.wind, presetWindWaves(this.look, this.time));
     return true;
+  }
+  /** The surf shape both renderers and the height query share at a time near the current. */
+  surfShape(t = this.time): SurfShape {
+    const s = this.look.shore;
+    const forcing = presetWaves(this.look, this.time);
+    return {
+      cycles: this.cycles + ((t - this.time) * forcing.frequency) / s.period,
+      rate: (2 * Math.PI * s.period) / s.setPeriod,
+      incidence: s.incidence,
+      variation: s.variation,
+      crowding: s.crowding,
+    };
+  }
+  private surfAt(x: number, z: number, depth: number, t: number) {
+    const height = this.surfFrame;
+    const s = this.look.shore;
+    if (!(height > 0) || !this.queries.ready) return 0;
+    const sd = this.queries.shoreDistanceAt(x, z);
+    if (sd >= s.reach) return 0;
+    return surfWave(
+      x,
+      z,
+      sd,
+      depth,
+      this.queries.exposureAt(x, z),
+      height,
+      s.reach,
+      this.surfShape(t),
+    ).height;
   }
 }

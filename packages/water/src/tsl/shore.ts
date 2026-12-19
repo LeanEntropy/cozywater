@@ -2,6 +2,7 @@ import { float, mix, pow, smoothstep, texture, uniform, vec2 } from "three/tsl";
 import type { Node } from "three/webgpu";
 import { presetWaves } from "../core/presets.js";
 import type { Simulation } from "../core/simulation.js";
+import { SURF_BREAK, SURF_DRAIN, SURF_HEIGHT, SURF_S0 } from "../core/surf.js";
 import type { createContacts } from "../webgl2/contacts.js";
 import { makeFoamTexture } from "../webgl2/textures.js";
 
@@ -19,68 +20,111 @@ export function shoreline(sim: Simulation, contacts: ReturnType<typeof createCon
     incidence = uniform(0),
     variation = uniform(0),
     amplitude = uniform(0),
-    crowding = uniform(0);
+    crowding = uniform(0),
+    reach = uniform(1);
   const foamStrength = uniform(0),
     erosion = uniform(1),
     full = uniform(0),
     contactFoam = uniform(0);
-  let last = -Infinity;
   function update() {
     const { look, time, settings } = sim;
     const s = look.shore;
-    const dt = time - last;
     const forcing = presetWaves(look, time);
     strength.value = forcing.strength;
     runLength.value = (settings.full ? s.run : Math.min(0.6, s.run)) * strength.value;
-    cycles.value =
-      dt >= 0 && dt < 0.5
-        ? cycles.value + (dt * forcing.frequency) / s.period
-        : (time * forcing.frequency) / s.period;
-    last = time;
+    cycles.value = sim.cycles;
     rate.value = (2 * Math.PI * s.period) / s.setPeriod;
     incidence.value = s.incidence;
     variation.value = s.variation;
     amplitude.value = (s.amplitude * strength.value) / 0.35;
     crowding.value = s.crowding;
+    reach.value = s.reach;
     foamStrength.value = look.shoreFoam * strength.value;
     erosion.value = s.erosion;
     full.value = settings.full ? 1 : 0;
     contactFoam.value = settings.contactFoam ? 1 : 0;
   }
-  function groupAt(p: Point, exposure: Scalar) {
+  // TSL twin of core/surf.ts.
+  function surfClock(p: Point) {
     const patch = p
       .dot(vec2(0.213, -0.161))
       .add(p.dot(vec2(0.155, 0.31)).sin().mul(0.7))
       .sin();
-    const group = rate
-      .mul(cycles)
-      .add(p.dot(vec2(0.29, 0.19)))
-      .add(patch);
-    const along = p.dot(vec2(0.037, 0.053)).add(patch.mul(0.12));
-    const wave = cycles.add(along.mul(incidence)).add(group.sin().mul(variation).mul(0.2));
-    const energy = (phase: Scalar) =>
-      mix(
-        1,
-        phase
-          .sub(1.1)
-          .sin()
-          .mul(0.23)
-          .add(0.82)
-          .add(patch.mul(0.11))
-          .mul(exposure.mul(0.19).add(1)),
-        variation,
-      );
-    return { wave, group, energy };
+    const along = p.dot(vec2(0.037, 0.053)).add(patch.mul(0.12)).mul(0.4);
+    const set = p.dot(vec2(0.29, 0.19)).add(patch);
+    const clock = cycles
+      .add(along.mul(incidence))
+      .add(rate.mul(cycles).add(set).sin().mul(variation).mul(0.2));
+    return { clock, set, patch };
   }
-  function arrival(p: Point, dist: Scalar, exposure: Scalar, reach: Scalar) {
-    const { wave, group, energy } = groupAt(p, exposure);
-    const near = smoothstep(0, reach, dist).oneMinus().mul(energy(group));
-    const phase = wave.add(dist.max(0).sqrt().mul(crowding)).add(0.08).fract();
-    const crest = smoothstep(0, 0.08, phase)
-      .mul(smoothstep(0.08, 0.3, phase).oneMinus())
-      .mul(near)
-      .mul(amplitude);
-    return { near, crest };
+  type Clock = ReturnType<typeof surfClock>;
+  function boreEnergy(n: Scalar, c: Clock, exposure: Scalar) {
+    const group = rate.mul(n).add(c.set).sub(1.1).sin().mul(0.27).add(0.8).add(c.patch.mul(0.08));
+    const single = n.mul(0.618034).fract().mul(0.4).add(0.8);
+    return group.mul(single).sub(1).mul(variation).add(1).mul(exposure.mul(0.19).add(1));
+  }
+  /** Travelling crests: height (m), gradient along the seaward direction, whitewater, near. */
+  function surf(p: Point, sd: Scalar, depth: Scalar, exposure: Scalar) {
+    const height = amplitude.mul(SURF_HEIGHT);
+    const shoal = smoothstep(0, reach, sd).oneMinus();
+    const c = surfClock(p);
+    const root = sd.max(0).add(SURF_S0).sqrt();
+    const psi = c.clock.add(crowding.mul(root.sub(Math.sqrt(SURF_S0))));
+    const n = psi.floor(),
+      g = psi.sub(n);
+    const a = boreEnergy(n, c, exposure),
+      b = boreEnergy(n.add(1), c, exposure);
+    const local = mix(a, b, g);
+    const raw = height.mul(shoal).mul(local).mul(0.7);
+    const cap = depth.mul(SURF_BREAK);
+    const breaking = smoothstep(0.4, 0.9, raw.div(cap.max(1e-6)));
+    const scale = cap.div(raw.max(1e-5)).min(1);
+    const front = breaking.mul(-0.36).add(0.5);
+    const back = g.lessThan(front.oneMinus());
+    const ub = g.div(front.oneMinus()).oneMinus();
+    const uf = g.sub(1).add(front).div(front);
+    const profile = back.select(
+      a.mul(ub).mul(ub).mul(ub.mul(-2).add(3)),
+      b.mul(uf).mul(uf).mul(uf.mul(-2).add(3)),
+    );
+    const rise = back.select(
+      a.mul(ub).mul(ub.oneMinus()).mul(-6).div(front.oneMinus()),
+      b.mul(uf).mul(uf.oneMinus()).mul(6).div(front),
+    );
+    const on = shoal.greaterThan(0).and(depth.greaterThan(0)).and(height.greaterThan(0));
+    const amp = on.select(height.mul(shoal).mul(scale), float(0));
+    const tail = g.div(0.6).oneMinus().max(0);
+    const foam = on.select(
+      breaking.mul(
+        smoothstep(front.mul(-0.7).add(1), 1, g).mul(b).add(tail.mul(tail).mul(a)).mul(0.75).min(1),
+      ),
+      float(0),
+    );
+    return {
+      height: amp.mul(profile.sub(local.mul(0.5))),
+      slope: amp.mul(rise).mul(crowding).div(root.mul(2)),
+      crest: foam,
+      near: on.select(shoal.mul(local), float(0)),
+    };
+  }
+  /** The run-up of a bore that reached the waterline `age` cycles ago (core/surf.ts boreFront). */
+  function boreFront(age: Scalar, energy: Scalar) {
+    const reach = runLength.mul(energy);
+    const peak = reach
+      .mul(2)
+      .mul(crowding)
+      .div(2 * Math.sqrt(SURF_S0));
+    const up = age.lessThan(peak);
+    const u = age.div(peak.max(1e-6)).oneMinus();
+    const d = age.sub(peak).div(peak.mul(SURF_DRAIN).max(1e-6));
+    const uprush = reach.mul(u.mul(u).oneMinus());
+    const drain = d.lessThan(1).select(reach.mul(d.mul(d).oneMinus()), float(0));
+    const live = reach.greaterThan(0).and(age.greaterThanEqual(0));
+    return {
+      front: live.select(up.select(uprush, drain), float(0)),
+      mark: live.select(up.select(uprush, reach), float(0)),
+      peak,
+    };
   }
   function coverage(
     p: Point,
@@ -128,8 +172,13 @@ export function shoreline(sim: Simulation, contacts: ReturnType<typeof createCon
     const fine = foam.sample(fuv.mul(2.3).add(vec2(0.37, clock.mul(0.015)))).rgb;
     const bubbles = a.b.max(fine.b.mul(0.78).mul(full));
     const fm = mix(a.rg, fine.gr, full.mul(0.4));
-    const strength = ring.add(wake).add(band.mul(foamStrength).add(riffle).mul(0.8)).saturate();
-    const zone = band.add(contact);
+    // Whitewater on the breaking crests: caused by the waves, not the waterline foam setting.
+    const surge = crest.mul(1.3).mul(smoothstep(24, 85, eye).oneMinus());
+    const strength = ring
+      .add(wake)
+      .add(band.mul(foamStrength).add(riffle).add(surge).mul(0.8))
+      .saturate();
+    const zone = band.add(contact).add(surge);
     const localFoam = smoothstep(0, 0.06, ring.add(wake));
     const body = mix(fm.y, a.g, localFoam);
     const amt = pow(
@@ -139,7 +188,7 @@ export function shoreline(sim: Simulation, contacts: ReturnType<typeof createCon
     const lace = mix(fm.x, fm.x.max(fm.y), smoothstep(0.35, 0.9, amt));
     const pattern = mix(lace, bubbles.mul(a.g.mul(0.37).add(0.55)), localFoam);
     // Thin the outer fringe without attenuating independent wakes.
-    const fringe = lip.max(smoothstep(0.04, 0.52, depth).oneMinus().mul(0.68));
+    const fringe = lip.max(surge).max(smoothstep(0.04, 0.52, depth).oneMinus().mul(0.68));
     const alpha = smoothstep(0.88, 1.26, pattern.add(amt.mul(1.3)))
       .mul(smoothstep(0.02, 0.1, amt))
       .mul(body.mul(0.35).add(0.5))
@@ -150,8 +199,10 @@ export function shoreline(sim: Simulation, contacts: ReturnType<typeof createCon
   }
   return {
     update,
-    arrival,
-    groupAt,
+    surf,
+    surfClock,
+    boreEnergy,
+    boreFront,
     cycles,
     rate,
     variation,

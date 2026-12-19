@@ -75,3 +75,17 @@ small {
   color: #9fdbcd;
   font: 13px monospace;
 }
+h3 {
+  font:
+    normal 30px Georgia,
+    serif;
+  margin: 5vh 0 2vh;
+}
+.flagship h3 {
+  margin-top: 0;
+  color: #ffdc98;
+}
+.flagship .lead {
+  margin: 0 0 3vh;
+  max-width: 62ch;
+}

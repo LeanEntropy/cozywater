@@ -29,10 +29,17 @@ import {
   MeshBasicNodeMaterial,
   type Node,
   Vector2,
+  Vector3,
   Vector4,
 } from "three/webgpu";
 import { lampInputs } from "../core/lamps.js";
-import { deriveCalm, swellUniforms, WIND_WAVE_FADE, windWaveTable } from "../core/params.js";
+import {
+  deriveCalm,
+  rippleMotion,
+  swellUniforms,
+  WIND_WAVE_FADE,
+  windWaveTable,
+} from "../core/params.js";
 import { calmAt, presetWaves } from "../core/presets.js";
 import { mappedFlow, type Simulation } from "../core/simulation.js";
 import { MAP_DEPTH_RANGE } from "../core/waterMap.js";
@@ -72,7 +79,6 @@ export function surface(
   const map = texture(),
     shore = texture(),
     shelfDepth = uniform(1),
-    reach = uniform(1),
     sheet = uniform(new Color()),
     scatter = uniform(0),
     paws = uniform(0),
@@ -106,6 +112,8 @@ export function surface(
     flow = uniform(new Vector2()),
     speed = uniform(0);
   const scale = uniform(1),
+    rippleSpeed = uniform(new Vector3(0.74, 0.4, 0.34)),
+    ripplePeriod = uniform(new Vector2(2.4, 1.3)),
     rain = uniform(0),
     amount = uniform(0),
     shelter = uniform(0),
@@ -173,6 +181,12 @@ export function surface(
     );
     p.y.addAssign(lift.height);
     normal.subAssign(vec3(lift.slope.x, 0, lift.slope.y));
+    // Travelling surf crests, height-limited by the depth (CPU twin: core/surf.ts surfWave).
+    const bankUV = initial.sub(vec2(rect.x, rect.y)).mul(vec2(rect.z, rect.w));
+    const outside = bankUV.sub(0.5).abs();
+    const bankV = shore.sample(bankUV).level(float(0));
+    const surf = bands.surf(initial, bankV.r.mul(32).sub(4), depth, bankV.a.mul(2).sub(1));
+    p.y.addAssign(outside.x.max(outside.y).greaterThan(0.5).select(float(0), surf.height));
     if (patch) p.y.addAssign(patch.sample(modelWorldMatrix.mul(vec4(p, 1)).xz).x);
     vertexNormal.assign(normal);
     return p;
@@ -210,23 +224,74 @@ export function surface(
     const edge = bankUV.sub(0.5).abs();
     const bank = shore.sample(bankUV);
     const dist = edge.x.max(edge.y).greaterThan(0.5).select(float(28), bank.r.mul(32).sub(4));
-    const { near, crest } = bands.arrival(p, dist, bank.a.mul(2).sub(1), reach);
+    // Travelling crests (core/surf.ts): the slope lights each crest, the foam marks where it breaks.
+    const surfAt = bands.surf(p, dist, depth, bank.a.mul(2).sub(1));
+    const { near } = surfAt;
+    const crest = surfAt.crest.mul(bands.strength);
     const drift = wind.mul(clock);
     const current = mapped.gb.mul(255).sub(128).div(127).mul(speed).add(flow);
-    const phase = clock.div(2.5).fract();
-    const layer = (offset: number) => {
-      const xz = p.sub(current.mul(phase.add(offset).fract()).mul(2.5));
-      const rotated = vec2(xz.dot(vec2(0.8, -0.6)), xz.dot(vec2(0.6, 0.8)));
-      const a = ripple
-        .sample(xz.sub(drift.mul(0.42)).div(scale.mul(2.4)).add(offset))
+    // One ripple layer (waterMaterial.ts rippleLayer): it travels at its own phase speed, is
+    // advected by the current, and re-forms every `period` s from two crossfaded phases whose
+    // restarts jump to a fresh part of the tile. The blend keeps the slope variance.
+    const rippleLayer = (
+      xz: Node<"vec2">,
+      stream: Node<"vec2">,
+      vel: Node<"vec2">,
+      tile: Node<"float">,
+      period: Node<"float">,
+      salt: number,
+    ) => {
+      const c0 = clock.div(period).add(salt);
+      const c1 = c0.add(0.5);
+      const p0 = c0.fract();
+      const j0 = c0.floor().mul(vec2(0.618, 0.414)).add(salt).fract();
+      const j1 = c1
+        .floor()
+        .mul(vec2(0.618, 0.414))
+        .add(salt + 0.5)
+        .fract();
+      const base = xz.sub(vel.mul(clock));
+      const a0 = ripple
+        .sample(
+          base
+            .sub(stream.mul(p0.mul(period)))
+            .div(tile)
+            .add(j0),
+        )
         .rg.mul(2)
         .sub(1);
-      const b = ripple
-        .sample(rotated.sub(drift.mul(0.3)).div(scale.mul(0.7)).add(offset))
+      const a1 = ripple
+        .sample(
+          base
+            .sub(stream.mul(c1.fract().mul(period)))
+            .div(tile)
+            .add(j1),
+        )
         .rg.mul(2)
         .sub(1);
-      return a.add(vec2(b.dot(vec2(0.8, 0.6)), b.dot(vec2(-0.6, 0.8))).mul(0.65));
+      const w = p0.mul(2).sub(1).abs();
+      return mix(a0, a1, w).div(w.mul(w).add(w.oneMinus().mul(w.oneMinus())).sqrt());
     };
+    const rotate = (v: Node<"vec2">) => vec2(v.dot(vec2(0.8, -0.6)), v.dot(vec2(0.6, 0.8)));
+    const large = rippleLayer(
+      p,
+      current,
+      wind.mul(rippleSpeed.x),
+      scale.mul(2.4),
+      ripplePeriod.x,
+      0,
+    );
+    const fine = rippleLayer(
+      rotate(p),
+      rotate(current),
+      wind.mul(rippleSpeed.y),
+      scale.mul(0.7),
+      ripplePeriod.y,
+      0.37,
+    );
+    const rippleSlope = large.add(
+      vec2(fine.dot(vec2(0.8, 0.6)), fine.dot(vec2(-0.6, 0.8))).mul(0.65),
+    );
     // Wind-aligned patches break up glassy water at high calm.
     const wd = wind.add(vec2(0.0001, 0)).normalize();
     const pw = vec2(p.dot(wd).sub(clock.mul(0.9)), p.dot(vec2(wd.y.negate(), wd.x)));
@@ -322,27 +387,37 @@ export function surface(
         .mul(0.26);
       wk = wk.mul(local.w.oneMinus()).add(vec3(tilt, lace.add(field.a.mul(local.w))));
     }
-    const slope = mix(
-      layer(0),
-      layer(0.5),
-      phase.mul(2).sub(1).abs().mul(speed.greaterThan(0.001).select(1, 0)),
-    )
+    // The ripple's own slope per unit amplitude (none where the ripple is skipped on WebGL2).
+    const ripRaw = rippleSlope.mul(strength.greaterThan(0.001).select(1, 0));
+    const slope = ripRaw
       .mul(strength.mul(0.32))
       .add(drops.xy.mul(0.19))
       .add(wk.xy)
-      .add(bank.gb.mul(2).sub(1).mul(crest.mul(0.12)));
+      .add(bank.gb.mul(2).sub(1).mul(surfAt.slope));
     const rough = rippleAmount.add(rainK.mul(0.5)).add(wk.xy.length().mul(2)).saturate();
     const ns = n0.normalize();
     let n = ns.sub(vec3(slope.x, 0, slope.y)).normalize();
     if (optics.fineGlitter) {
+      // Capillaries: a third direction at their own phase speed, carried about by the longer
+      // ripples (so they re-form with them), only as strong as the wind.
+      const fineDir = vec2(
+        wind.x.mul(0.866).sub(wind.y.mul(0.5)),
+        wind.x.mul(0.5).add(wind.y.mul(0.866)),
+      );
       const detail = ripple
-        .sample(p.div(1.7).add(clock.mul(vec2(0.033, -0.027))))
+        .sample(
+          p
+            .sub(fineDir.mul(rippleSpeed.z.mul(clock)))
+            .div(1.7)
+            .add(ripRaw.mul(0.045)),
+        )
         .xy.mul(2)
         .sub(1);
       n = n
         .add(
           vec3(detail.x, 0, detail.y)
             .mul(0.038)
+            .mul(rippleAmount.mul(2).min(1))
             .mul(smoothstep(0.008, 0.06, fwidth(p).length()).oneMinus()),
         )
         .normalize();
@@ -556,8 +631,10 @@ export function surface(
         .mul(smoothstep(0, 0.1, L.y));
     }
     const across = vec2(V.z.negate(), V.x);
-    const grain = ripple.sample(p.div(1.35).add(clock.mul(0.012))).g;
-    const facet = mix(1, smoothstep(0.41, 0.61, grain).mul(1.55).add(0.09), rough);
+    // The facets that catch a lamp are the ripple faces rising toward the viewer (their normal
+    // lifts the reflected ray toward the raised light): glints that re-form with the ripples.
+    const grain = ripRaw.dot(V.xz.add(0.00001).normalize());
+    const facet = mix(1, smoothstep(-0.1, 0.17, grain).mul(1.55).add(0.09), rough);
     for (const lamp of lamps) {
       const ray = uniform(lamp.position).sub(positionWorld);
       const d2 = ray.dot(ray).max(0.001);
@@ -657,6 +734,9 @@ export function surface(
       .set(Math.cos(fr), Math.sin(fr))
       .multiplyScalar(mappedFlow(host.shore) ? 0 : k.flowSpeed);
     scale.value = 3.5 * k.rippleScale;
+    const motion = rippleMotion(k.rippleScale);
+    rippleSpeed.value.set(...motion.speed);
+    ripplePeriod.value.set(...motion.period);
     full.value = sim.settings.full ? 1 : 0;
     rain.value = k.rain;
     amount.value = d.ripple;
@@ -665,7 +745,6 @@ export function surface(
     mirror.value = k.mirrorBoost * d.glass;
     scatter.value = sim.settings.full ? k.scatter : 0;
     shelfDepth.value = k.shore.shelf;
-    reach.value = k.shore.reach;
     if (host.shore?.ramp?.sheet) sheet.value.set(host.shore.ramp.sheet);
     else sheet.value.copy(shallow.value).multiply(sheetTint).multiplyScalar(0.33);
     breath.value = 0.025;

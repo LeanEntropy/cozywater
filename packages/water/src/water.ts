@@ -95,6 +95,8 @@ export class Water extends WaterRenderer implements WaterBackend {
     this.environment = host.environment === "auto" ? {} : (host.environment ?? {});
     const mat = this.mesh.material;
     mat.fragmentShader = `#define CW_CONTROLS 1\n${mat.fragmentShader}`;
+    // The vertex stage raises the travelling surf crests the height query returns.
+    mat.defines.CW_SURF = 1;
     const optics = host.optics;
     if (optics?.bentRay) mat.defines.CW_BENT = 1;
     if (optics?.caustics === "jacobian") mat.defines.CW_FOCUS = 1;
@@ -218,6 +220,7 @@ export class Water extends WaterRenderer implements WaterBackend {
       waves: 1,
       depthTint: this.white,
       absorption: 1,
+      cycles: this.simulation.cycles,
     });
     const current = this.mesh.material.uniforms.uFlow;
     if (current && !mappedFlow(shore)) {

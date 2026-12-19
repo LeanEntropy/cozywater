@@ -3,11 +3,13 @@
   dFdx,
   dFdy,
   Fn,
+  float,
   If,
   mix,
   positionWorld,
   reflect,
   smoothstep,
+  step,
   texture,
   uniform,
   uv,
@@ -17,6 +19,7 @@
 } from "three/tsl";
 import type { Node, NodeMaterial, Texture, TextureNode } from "three/webgpu";
 import type { Simulation } from "../core/simulation.js";
+import { SURF_DRAIN } from "../core/surf.js";
 import type { shoreline } from "./shore.js";
 
 type RGB = Node<"vec3">;
@@ -36,7 +39,7 @@ export function terrainFilm(
   mapLight: TextureNode,
 ) {
   const { bounds: b, host } = sim;
-  const { cycles, rate, variation, runLength, foam } = bands;
+  const { cycles, runLength, foam } = bands;
   const opts = host.shore;
   const lace = opts?.foam !== false && opts?.swash !== false && opts?.swash?.lace !== false;
   const installed = new Map<NodeMaterial, () => void>();
@@ -77,34 +80,72 @@ export function terrainFilm(
             .max(height.mul(runLength).div(limit.max(0.0001)));
           const taper = smoothstep(0.78, 1, height.div(limit.max(0.0001))).oneMinus();
           If(dry.lessThan(1.55), () => {
-            const { wave, group, energy } = bands.groupAt(p, bank.a.mul(2).sub(1));
-            const phase = wave.fract(),
-              power = energy(group);
+            // The last three bores that reached the waterline here, oldest first, so a newer
+            // bore knows the backwash it runs over (core/surf.ts boreFront).
+            const exposure = bank.a.mul(2).sub(1);
+            const clockAt = bands.surfClock(p);
+            const n0 = clockAt.clock.floor(),
+              a0 = clockAt.clock.sub(n0);
             const rip = ripple
               .sample(p.div(4.5).add(cycles.mul(vec2(0.16, -0.23))))
               .rg.mul(2)
               .sub(1);
             const fleck = foam.sample(p.div(2.8)).rg;
-            const reach = runLength.mul(fleck.g.mul(0.24).add(0.89).add(fleck.r.mul(0.09)));
-            const edge = reach
-              .mul(power)
-              .mul(smoothstep(0, 0.35, phase))
-              .mul(smoothstep(0.35, 1, phase).oneMinus());
-            const inside = edge.sub(dry).add(h.negate().max(0).mul(6)),
-              surf = smoothstep(0.6, 1.1, runLength),
-              margin = smoothstep(1.34, 1.55, dry).oneMinus(),
-              cover = smoothstep(0, 0.065, inside).mul(taper).mul(margin);
-            // Reconstruct the most recent crest, including the local period jitter.
-            const age = phase.sub(0.35).fract();
-            const delay = age.add(
-              group.sub(rate.mul(age)).sin().sub(group.sin()).mul(variation).mul(0.2),
-            );
-            const peak = reach.mul(energy(group.sub(rate.mul(delay))));
-            const damp = smoothstep(peak.sub(0.09), peak, dry)
-              .oneMinus()
-              .mul(taper)
-              .mul(margin)
-              .mul(smoothstep(0.08, 0.96, age).oneMinus());
+            const lacy = fleck.g.mul(0.24).add(0.89).add(fleck.r.mul(0.09));
+            const under = h.negate().max(0).mul(6);
+            const surf = smoothstep(0.6, 1.1, runLength);
+            let cover: Node<"float"> = float(0),
+              damp: Node<"float"> = float(0),
+              thick: Node<"float"> = float(0),
+              older: Node<"float"> = float(-1);
+            const rim = float(0).toVar(),
+              advect = float(0).toVar();
+            for (const j of [2, 1, 0]) {
+              const age = a0.add(j);
+              const bore = bands.boreFront(age, bands.boreEnergy(n0.sub(j), clockAt, exposure));
+              const ins = bore.front.mul(lacy).sub(dry).add(under);
+              const live = step(1e-4, bore.front).add(step(1e-4, under)).min(1);
+              const c = smoothstep(0, 0.065, ins).mul(live);
+              const up = step(age, bore.peak);
+              const drain = age.sub(bore.peak).div(bore.peak.max(1e-4).mul(SURF_DRAIN)).saturate();
+              // A bore running over the previous backwash churns a wider, brighter foam line.
+              const over = up.mul(smoothstep(0, 0.06, older)).mul(smoothstep(-0.02, 0.02, ins));
+              const width = mix(
+                fleck.g.mul(0.04).add(0.05),
+                fleck.g.mul(0.1).add(0.13).add(surf.mul(0.05)),
+                up,
+              ).mul(over.mul(0.8).add(1));
+              const band = smoothstep(0.01, width, ins.sub(width.mul(0.3)).abs())
+                .oneMinus()
+                .mul(c);
+              const edgeFoam = band
+                .mul(
+                  mix(
+                    drain.oneMinus().mul(0.7),
+                    age.div(bore.peak.max(1e-4)).mul(-0.55).add(1),
+                    up,
+                  ),
+                )
+                .mul(over.mul(0.5).add(1));
+              If(edgeFoam.greaterThan(rim), () => {
+                rim.assign(edgeFoam);
+                advect.assign(bore.front);
+              });
+              cover = cover.max(c);
+              thick = thick.max(smoothstep(0, 0.48, ins).mul(drain.mul(-0.7).add(1)).mul(c));
+              const mark = bore.mark.mul(lacy);
+              damp = damp.max(
+                smoothstep(mark.sub(0.09), mark, dry)
+                  .oneMinus()
+                  .mul(
+                    smoothstep(bore.peak, bore.peak.mul(1 + SURF_DRAIN).add(1.2), age).oneMinus(),
+                  ),
+              );
+              older = older.max(ins.mul(drain.oneMinus()));
+            }
+            const margin = smoothstep(1.34, 1.55, dry).oneMinus();
+            cover = cover.mul(taper).mul(margin);
+            damp = damp.mul(taper).mul(margin);
             const view = eye.normalize();
             const gloss = view.y.saturate().oneMinus().pow(4);
             let sand = input.rgb.mul(
@@ -113,7 +154,6 @@ export function terrainFilm(
                 .mul(gloss.mul(-0.08).add(0.28).add(surf.mul(0.26)))
                 .oneMinus(),
             );
-            const thick = smoothstep(0, 0.48, inside);
             const slope = rip.mul(0.19).add(direction.mul(0.12).mul(thick.oneMinus()));
             const normal = vec3(slope.x, 1, slope.y).normalize();
             const reflected = reflect(view.negate(), normal);
@@ -156,24 +196,22 @@ export function terrainFilm(
               .mul(glitter.min(1));
             let color = mix(sand, sheet, cover).add(sheen);
             if (lace) {
+              // Bubbles ride the front up the beach and are drawn back by the backwash.
               const bubbles = foam.sample(
-                p.div(0.94).add(direction.mul(edge).mul(0.64)).add(rip.mul(0.013)),
+                p.div(0.94).add(direction.mul(advect).mul(0.64)).add(rip.mul(0.013)),
               ).rg;
-              const rim = smoothstep(
-                0.012,
-                fleck.g.mul(0.08).add(0.098).add(surf.mul(0.07)),
-                inside.sub(0.025).sub(surf.mul(0.022)).abs(),
-              ).oneMinus();
-              const front = rim.mul(cover).mul(
-                smoothstep(
-                  surf.mul(-0.13).add(0.58),
-                  surf.mul(-0.08).add(0.96),
-                  bubbles.r
-                    .mul(0.72)
-                    .add(bubbles.g.mul(0.24))
-                    .add(rim.mul(fleck.g.mul(0.22).add(0.17).add(power.mul(0.1)))),
-                ),
-              );
+              const front = cover
+                .mul(
+                  smoothstep(
+                    surf.mul(-0.13).add(0.58),
+                    surf.mul(-0.08).add(0.96),
+                    bubbles.r
+                      .mul(0.72)
+                      .add(bubbles.g.mul(0.24))
+                      .add(rim.min(1).mul(fleck.g.mul(0.22).add(0.17))),
+                  ),
+                )
+                .mul(rim.mul(1.6).min(1));
               color = mix(color, light.mul(0.94), front.mul(0.79).mul(bands.strength));
             }
             result.assign(vec4(mix(input.rgb, color, fade), input.a));

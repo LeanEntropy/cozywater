@@ -80,6 +80,29 @@ current flow speed m/s and swell amplitude (from the body's live look)
 
 ***
 
+### surfAt()?
+
+> `optional` **surfAt**(`x`, `z`, `depth`, `t`): `number`
+
+height (m) of the travelling surf crests at a wet point of the given depth at time t
+(absent: none). The base water of `Water` reads the shore map and the same function as
+both shaders (core/surf.ts).
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `x` | `number` |
+| `z` | `number` |
+| `depth` | `number` |
+| `t` | `number` |
+
+#### Returns
+
+`number`
+
+***
+
 ### swellAmp()
 
 > **swellAmp**(): `number`

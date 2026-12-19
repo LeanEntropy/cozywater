@@ -1,6 +1,7 @@
+import { SURF_HEIGHT } from "../core/surf.js";
 import { MAP_DEPTH_RANGE } from "../core/waterMap.js";
 import { BED_GLSL, BED_UNIFORMS_GLSL } from "./bed.js";
-import { shoreline } from "./swash.js";
+import { shoreline, surfGLSL } from "./swash.js";
 // The unified water material.
 //
 // One ShaderMaterial covers the lake, the river ribbon, the fen
@@ -31,6 +32,7 @@ import {
   DEFAULT_LOOK,
   deriveCalm,
   N_SWELL,
+  rippleMotion,
   swellUniforms,
   type WaterLook,
   type Wave,
@@ -73,6 +75,13 @@ varying vec3 vFlowSun;      // flow (unit-scaled) xy, sun visibility z: per vert
 ${MAP_SAMPLE_GLSL}
 ${SWELL_GLSL}
 ${WIND_WAVES_GLSL}
+#ifdef CW_SURF
+#define CW_CONTROLS 1
+uniform sampler2D tShore;
+uniform vec4 shoreRect,shoreCycle,cwWave,cwFilm;
+uniform float shoreStrength;
+${surfGLSL}
+#endif
 void main() {
   vec3 p = (modelMatrix * vec4(position, 1.0)).xyz;
   p.y = uLevel;
@@ -96,6 +105,14 @@ void main() {
     p.y += windWaves(p.xz, windAmp, max(uGrid.x, length(position.xz) * uGrid.y), ws);
     n.xz -= ws;
   }
+#ifdef CW_SURF
+  // Travelling surf crests, height-limited by the depth (CPU twin: core/surf.ts surfWave).
+  vec2 shoreV=(xz-shoreRect.xy)*shoreRect.zw;
+  if(all(greaterThanEqual(shoreV,vec2(0.)))&&all(lessThanEqual(shoreV,vec2(1.)))){
+    vec4 bankV=textureLod(tShore,shoreV,0.);
+    p.y+=surfWave(xz,bankV.r*32.-4.,depth,bankV.a*2.-1.,${SURF_HEIGHT}*SURF_AMP*shoreStrength,shoreCycle.y).x;
+  }
+#endif
 #ifdef CW_INTERACTIVE
   p.y += nearField(p.xz).x;
 #endif
@@ -141,9 +158,11 @@ uniform vec3 uBodyLight;       // ambient light on the water body (scene hemisph
 uniform float uAbsorb;
 uniform vec2 uFlow;            // world flow (m/s) when there is no flow map
 uniform float uFlowSpeed;      // flow map scale (m/s)
-uniform float uFlowOn;         // 0: the body is still (cheaper ripple path)
+uniform float uFlowOn;         // 0: the body is still (set for hosts; the ripple no longer branches)
 uniform vec2 uWind;            // unit wind direction
 uniform float uRippleScale;    // metres per ripple tile (x 2.4 the large layer, x 0.7 the fine one)
+uniform vec3 uRippleSpeed;     // derived: phase speeds (m/s) large, fine, detail (params.ts rippleMotion)
+uniform vec2 uRipplePeriod;    // derived: re-form periods (s) large, fine
 uniform float uRipple;         // derived: ripple amplitude
 uniform float uChop;           // look: the least ripple whatever the calm
 uniform float uBreath;         // glass: a faint long undulation so the mirror lives
@@ -228,33 +247,32 @@ float h12(vec2 p) {
 }
 vec2 rip(vec2 uv) { return texture2D(tRipple, uv).rg * 2.0 - 1.0; }
 
-// two ripple layers at two scales crossing at an angle, each drifting with the wind, advected by
-// the flow (two-phase: the river's ripples run with the current and never stretch)
+// One ripple layer. It travels at its own phase speed (vel, m/s), is advected by the flow, and
+// re-forms every "period" seconds: two phases crossfade and each restart (at zero weight) jumps
+// to a fresh part of the tile, so the pattern dissolves and re-forms instead of sliding rigidly.
+// The blend keeps the slope variance (two independent fields mixed would dim at mid-fade).
+vec2 rippleLayer(vec2 xz, vec2 flow, float t, vec2 vel, float s, float period, float salt) {
+  float c0 = t / period + salt;
+  float c1 = c0 + 0.5;
+  float p0 = fract(c0);
+  float p1 = fract(c1);
+  vec2 j0 = fract(floor(c0) * vec2(0.618, 0.414) + salt);
+  vec2 j1 = fract(floor(c1) * vec2(0.618, 0.414) + salt + 0.5);
+  vec2 base = xz - vel * t;
+  vec2 a0 = rip((base - flow * (p0 * period)) / s + j0);
+  vec2 a1 = rip((base - flow * (p1 * period)) / s + j1);
+  float w = abs(1.0 - 2.0 * p0);  // 1 when phase 0 restarts -> phase 1 there
+  return mix(a0, a1, w) * inversesqrt(w * w + (1.0 - w) * (1.0 - w));
+}
+
+// two ripple layers at two scales crossing at an angle, each running downwind at the phase speed
+// of its wavelength (the short one slower), advected by the flow (the river's ripples run with
+// the current and never stretch), each re-forming on its own cycle
 vec2 rippleSlope(vec2 xz, vec2 flow, float t) {
-  vec2 drift = uWind * t;
-  float s1 = uRippleScale * 2.4;
-  float s2 = uRippleScale * 0.7;
   mat2 R = mat2(0.80, 0.60, -0.60, 0.80);
-  vec2 res;
-  // still water (lake, fen, sea): one sample per layer, no flow phases (2 fetches, not 4)
-  if (uFlowOn < 0.5) {
-    res = rip((xz - drift * 0.42) / s1) + 0.65 * (rip((R * xz - drift * 0.3) / s2) * R);
-  } else {
-  const float PERIOD = 2.5;
-  float p0 = fract(t / PERIOD);
-  float p1 = fract(t / PERIOD + 0.5);
-  float w = abs(1.0 - 2.0 * p0);  // 1 when p0 restarts -> use layer 1 there
-  vec2 o0 = -flow * p0 * PERIOD;
-  vec2 o1 = -flow * p1 * PERIOD;
-  vec2 a0 = rip((xz + o0 - drift * 0.42) / s1);
-  vec2 a1 = rip((xz + o1 - drift * 0.42) / s1 + 0.5);
-  vec2 b0 = rip((R * (xz + o0) - drift * 0.3) / s2);
-  vec2 b1 = rip((R * (xz + o1) - drift * 0.3) / s2 + 0.5);
-  vec2 a = mix(a0, a1, w);
-  vec2 b = mix(b0, b1, w) * R;
-  res = a + 0.65 * b;
-  }
-  return res;
+  vec2 a = rippleLayer(xz, flow, t, uWind * uRippleSpeed.x, uRippleScale * 2.4, uRipplePeriod.x, 0.0);
+  vec2 b = rippleLayer(R * xz, R * flow, t, uWind * uRippleSpeed.y, uRippleScale * 0.7, uRipplePeriod.y, 0.37);
+  return a + 0.65 * (b * R);
 }
 
 #ifdef WK_FRAG_SWELL
@@ -350,16 +368,11 @@ void main() {
   vec2 bankNormal=vec2(0.);
   if(nearBank>0.){
     bankNormal=bank.yz;
-    vec2 wave=arrival(vWorld.xz,bank.w);
-    float ph=fract(wave.x+sqrt(max(0.,sd))/1.6+.08);
-    #ifdef CW_CONTROLS
-    ph=fract(wave.x+sqrt(max(0.,sd))*cwFilm.z+.08);
-#endif
-    nearBank*=wave.y;
-    crest=smoothstep(0.,.08,ph)*(1.-smoothstep(.08,.30,ph))*nearBank*shoreStrength;
-#ifdef CW_CONTROLS
-    crest*=cwWave.w;
-#endif
+    // Travelling crests (core/surf.ts): the slope lights each crest, the foam marks where it breaks.
+    vec4 surfAt=surfWave(vWorld.xz,sd,depth,bank.w,${SURF_HEIGHT}*SURF_AMP*shoreStrength,shoreCycle.y);
+    nearBank=surfAt.w;
+    crest=surfAt.z*shoreStrength;
+    bankNormal*=surfAt.y;
   }
   // --- normal: swell + ripples (gated by cat's paws and the bank's shelter) + rain + wakes
   // shelter: the shallows under the bank stay glassy while the open water ripples
@@ -391,8 +404,12 @@ void main() {
   float rippleAmt = max(uRipple * pawMask, uChop) * open;
   float amp = uBreath + rippleAmt;
   vec2 slope = vec2(0.0);
+  vec2 ripRaw = vec2(0.0);       // the ripple's own slope per unit amplitude (glints ride on it)
 #ifndef WK_DEBUG_NORIPPLE
-  if (amp > 0.001) slope = rippleSlope(vWorld.xz, flow, t) * amp * ${RIPPLE_GAIN};
+  if (amp > 0.001) {
+    ripRaw = rippleSlope(vWorld.xz, flow, t);
+    slope = ripRaw * amp * ${RIPPLE_GAIN};
+  }
 #endif
   float rainE = 0.0;
   // rings are sub-pixel past ~60 m (they would alias into speckle): fade, then skip the math
@@ -420,7 +437,7 @@ void main() {
   wk.xy+=localWave.yz*(2.25/(1.+steep*4.));
   wk.z+=.26*smoothstep(.12,.35,steep)*smoothstep(.006,.055,localWave.x);
 #endif
-  slope += wk.xy+bankNormal*crest*.12;
+  slope += wk.xy+bankNormal;
 #ifdef WK_FRAG_SWELL
   // the wind waves the vertex stage raised, lit per pixel (the low tier lights them per vertex)
   float windAmp = uWindWaves.z * windShelter(depth);
@@ -438,8 +455,12 @@ void main() {
   vec3 nS = normalize(nSw);
   vec3 n = normalize(nS + vec3(-slope.x, 0.0, -slope.y));
 #ifdef CW_FINE
-  vec2 detail = rip(vWorld.xz/1.7+vec2(.033,-.027)*t);
-  n=normalize(n+vec3(detail.x,0.,detail.y)*.038*(1.-smoothstep(.008,.06,fp)));
+  // capillaries: a third direction (30 deg the other side of the wind from the fine layer) at
+  // their own phase speed, carried about by the longer ripples (so they re-form with them), only
+  // as strong as the wind
+  vec2 fineDir = mat2(0.866, 0.5, -0.5, 0.866) * uWind;
+  vec2 detail = rip((vWorld.xz - fineDir * uRippleSpeed.z * t) / 1.7 + ripRaw * 0.045);
+  n=normalize(n+vec3(detail.x,0.,detail.y)*.038*min(1.,rippleAmt*2.)*(1.-smoothstep(.008,.06,fp)));
 #endif
   // roughness 0..1: the ripple that is there, whether the pixel still resolves it or not (far
   // water keeps its rough look when the ripple mips have gone flat: no far-field mirror)
@@ -533,8 +554,11 @@ void main() {
 #ifdef CW_LAMPS
   // Resolve a narrow cross-view lobe and broader vertical scatter on rough water.
   vec2 across = vec2(-V.z,V.x);
-  float grain = texture2D(tRipple,vWorld.xz/1.35+t*.012).g;
-  float facet = mix(1.,.09+1.55*smoothstep(.41,.61,grain),rough);
+  // The facets that catch a lamp are the ripple faces rising toward the viewer: their normal leans
+  // away, which lifts the reflected ray toward the raised light. The live ripple slope breaks the
+  // streak into glints that re-form with the ripples, not a fixed mask.
+  float grain = dot(ripRaw, normalize(V.xz + vec2(1e-5)));
+  float facet = mix(1.,.09+1.55*smoothstep(-.1,.17,grain),rough);
   for (int i=0; i<CW_LAMPS; i++) {
     vec3 ray = uLampPos[i] - vWorld;
     float d2 = max(.001, dot(ray,ray));
@@ -627,7 +651,12 @@ void main() {
   wakeF*=cwFoam.z;
   riffle*=cwFoam.z;
 #endif
-  float foamNeed = (shoreBand * uShoreFoam + riffle + wakeF) * foamFar;
+  // Whitewater on the breaking crests: caused by the waves, not the waterline foam setting.
+  float surge=crest*1.3*(1.-smoothstep(24.,85.,dist));
+#ifdef CW_CONTROLS
+  surge*=cwFoam.x;
+#endif
+  float foamNeed = (shoreBand * uShoreFoam + riffle + wakeF + surge) * foamFar;
   // cozywater:foam
   if (foamNeed > 0.004) {
     vec2 fuv = vWorld.xz / 1.9 - flow * t * 0.35 + uWind * t * 0.03;
@@ -640,10 +669,10 @@ void main() {
     bubbles = max(bubbles, fineFoam.b * .78);
 #endif
     // erosion: thick foam shows its body, thin foam only scattered bubbles, none at 0
-    float amt = clamp(wakeF + shoreBand * uShoreFoam * 0.8 + riffle * 0.8, 0.0, 1.0);
+    float amt = clamp(wakeF + shoreBand * uShoreFoam * 0.8 + riffle * 0.8 + surge * 0.8, 0.0, 1.0);
     float localFoam = smoothstep(0.,.06,wakeF);
     float body = mix(fm.g, sampleFoam.g, localFoam);
-    amt*=mix(1.,.42+.75*body,smoothstep(0.,.4,shoreBand+contact));
+    amt*=mix(1.,.42+.75*body,smoothstep(0.,.4,shoreBand+contact+surge));
     #ifdef CW_CONTROLS
     amt=pow(max(amt,.00001),cwFoam.y);
 #endif
@@ -654,10 +683,10 @@ void main() {
     foamK = clamp(foamK * (0.5 + 0.35 * body), 0.0, 0.8) * foamFar;
     // Keep the advancing film dominant. Riffles thin over deeper water,
     // while the contact and wake masks retain their own falloff.
-    float fringe = max(lip, .68 * (1. - smoothstep(.04, .52, depth)));
+    float fringe = max(max(lip, surge), .68 * (1. - smoothstep(.04, .52, depth)));
     foamK *= mix(.18 + .82 * fringe, 1., localFoam);
     vec3 foamCol = (uBodyLight * 0.95 + uSunColor * max(L.y, 0.0) * 0.22 * sunVis) * vec3(0.95, 0.97, 1.0);
-    foamCol=mix(foamCol,shoreLight,smoothstep(0.,.2,contact+shoreBand));
+    foamCol=mix(foamCol,shoreLight,smoothstep(0.,.2,contact+shoreBand+surge));
     water = mix(water, foamCol * max(a, foamK), foamK);
     a = max(a, foamK * smoothstep(0.0, 0.03, depth));
   }
@@ -753,6 +782,8 @@ vec3 airLight(vec3 fog,vec3 viewDir,vec3 lightDir){return fog;}`,
         uFlowOn: { value: 0 },
         uWind: { value: new THREE.Vector2(1, 0) },
         uRippleScale: { value: 3.5 },
+        uRippleSpeed: { value: new THREE.Vector3(0.74, 0.4, 0.34) },
+        uRipplePeriod: { value: new THREE.Vector2(2.4, 1.3) },
         uRipple: { value: 0.5 },
         uChop: { value: 0 },
         uShelter: { value: 0 },
@@ -811,6 +842,9 @@ vec3 airLight(vec3 fog,vec3 viewDir,vec3 lightDir){return fog;}`,
     const wr = THREE.MathUtils.degToRad(k.windDirDeg);
     this.u<THREE.Vector2>("uWind").value.set(Math.cos(wr), Math.sin(wr));
     this.u<number>("uRippleScale").value = 3.5 * k.rippleScale;
+    const motion = rippleMotion(k.rippleScale);
+    this.u<THREE.Vector3>("uRippleSpeed").value.set(...motion.speed);
+    this.u<THREE.Vector2>("uRipplePeriod").value.set(...motion.period);
     this.u<number>("uRipple").value = d.ripple;
     this.u<number>("uPaws").value = d.paws;
     this.u<number>("uReflBlur").value = d.blur;

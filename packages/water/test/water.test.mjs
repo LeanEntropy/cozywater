@@ -77,7 +77,7 @@ test("first reflection clips at water level with either depth convention", async
   mirror.dispose();
 });
 
-import { shoreAt, shoreDistance, shoreField, shoreWave } from "cozywater/bake";
+import { runUp, shoreAt, shoreDistance, shoreField, shoreWave, surfWave } from "cozywater/bake";
 
 test("shore EDT matches brute-force distances on both sides including islands and empty rows", () => {
   const w = 13,
@@ -117,6 +117,55 @@ test("shore wave run-up varies along a bank over 20 seconds", () => {
   );
   assert.ok(Math.max(...pairs) < 0.95, JSON.stringify(pairs));
   assert.ok(pairs.reduce((s, x) => s + Math.abs(x), 0) / pairs.length < 0.5);
+});
+test("surf crests travel shoreward, vary in height and each bore runs over the last backwash", () => {
+  const shape = {
+    cycles: 0,
+    rate: (2 * Math.PI * 2.6) / 14,
+    incidence: 1,
+    variation: 1,
+    crowding: 0.625,
+  };
+  // Every crest found offshore is nearer the waterline a moment later: it never pulses in place.
+  const crests = (cycles) => {
+    const h = [];
+    for (let sd = 1; sd <= 30; sd += 0.02)
+      h.push([sd, surfWave(3, -12, sd, 0.4 + 0.3 * sd, 0, 0.15, 40, { ...shape, cycles }).height]);
+    return h
+      .filter((v, i) => i > 0 && i < h.length - 1 && v[1] > h[i - 1][1] && v[1] >= h[i + 1][1])
+      .map((v) => v[0]);
+  };
+  for (const start of [10, 10.3, 17.6]) {
+    const later = crests(start + 0.1);
+    const now = crests(start).filter((sd) => sd > 2.5 && sd < 28);
+    assert.ok(now.length >= 1);
+    for (const sd of now)
+      assert.ok(
+        later.some((d) => d < sd - 0.15 && d > sd - 2.5),
+        `${sd}: ${later}`,
+      );
+  }
+  // Successive bores differ in height (wave groups and per-wave variation).
+  const energies = Array.from({ length: 12 }, (_, i) => {
+    const [newest] = runUp(3, -12, 1, 0, { ...shape, cycles: 20 + i + 0.5 });
+    return newest.energy;
+  });
+  const mean = energies.reduce((a, b) => a + b) / energies.length;
+  assert.ok(Math.hypot(...energies.map((e) => e - mean)) / Math.sqrt(12) > 0.08);
+  // A new uprush overtakes the previous bore while that one is still draining.
+  let overrun = 0;
+  for (let i = 0; i < 400; i++) {
+    const [newest, previous] = runUp(3, -12, 1.1, 0, { ...shape, cycles: 30 + i / 100 });
+    if (newest.age < newest.peak && previous.age > previous.peak && previous.front > 0) {
+      if (newest.front > previous.front) overrun++;
+      assert.ok(previous.front <= previous.mark + 1e-9);
+    }
+    for (const bore of [newest, previous]) assert.ok(bore.mark <= 1.1 * bore.energy + 1e-9);
+  }
+  assert.ok(overrun > 20, `overrun samples: ${overrun}`);
+  // No wind and no swell: no crests and no run-up.
+  assert.equal(surfWave(3, -12, 2, 1, 0, 0, 14, shape).height, 0);
+  assert.ok(runUp(3, -12, 0, 0, shape).every((bore) => bore.front === 0));
 });
 test("shore curvature favours headlands over coves and preserves distance", () => {
   const mask = Uint8Array.from({ length: 41 ** 2 }, (_, i) =>

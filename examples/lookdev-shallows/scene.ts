@@ -361,34 +361,3 @@ export function build(
   scene.add(mesh);
   return { mesh, stones, wreck };
 }
-
-export function addCape(m: Model, position: number[]) {
-  const [x, z] = position;
-  for (const s of [-1, 1]) {
-    m.part(
-      new T.CylinderGeometry(0.119, 0.083, 0.55, 9).rotateZ(0.33 * s),
-      0x337480,
-      x + s * 0.27,
-      0.77,
-      z,
-    );
-    m.part(new T.SphereGeometry(0.073, 8, 6), 0xb87449, x + s * 0.36, 0.475, z);
-  }
-  // The wider hem flares behind the traveller. Folds taper into the collar.
-  const coat = new T.CylinderGeometry(0.19, 0.39, 0.91, 48, 10, true);
-  const v = coat.attributes.position;
-  for (let i = 0; i < v.count; i++) {
-    const t = 0.5 - v.getY(i) / 0.91,
-      angle = Math.atan2(v.getX(i), v.getZ(i));
-    const fold = 1 + t * (0.09 * Math.sin(9 * angle + t) + 0.06 * Math.sin(5 * angle));
-    v.setXYZ(
-      i,
-      v.getX(i) * fold - 0.18 * t * t,
-      v.getY(i) + 0.05 * Math.cos(angle * 3) * t * t,
-      v.getZ(i) * fold * 0.87 + 0.27 * t * t,
-    );
-  }
-  coat.computeVertexNormals();
-  m.part(coat, 0x246172, x, 0.68, z);
-  m.part(new T.IcosahedronGeometry(0.212, 2).scale(0.86, 1.18, 1), 0x205867, x, 1.21, z - 0.08);
-}

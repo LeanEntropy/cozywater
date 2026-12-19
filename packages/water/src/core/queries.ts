@@ -8,6 +8,7 @@ import type { MapRect } from "./waterMap.js";
 export class WaterQueries {
   private bodies: WaterBody[] = [];
   private distance: ((x: number, z: number) => number) | undefined;
+  private exposure: ((x: number, z: number) => number) | undefined;
   /** @hidden Internal sample cache owned by the active solver. */
   ripples: import("./rippleSamples.js").RippleSamples | undefined;
   time = 0;
@@ -39,10 +40,22 @@ export class WaterQueries {
     const { data, width } = shore.image;
     this.distance = (x, z) =>
       shoreAt(data as Uint8Array, width, x - rect.x0, z - rect.z0, rect.sizeX / width, 4);
+    // The bank curvature in A, decoded like the shaders' bank.w (-1 cove .. 1 headland).
+    this.exposure = (x, z) =>
+      ((shoreAt(data as Uint8Array, width, x - rect.x0, z - rect.z0, rect.sizeX / width, 4, 3) +
+        4) /
+        32) *
+        2 -
+      1;
+  }
+  /** @hidden The shore map's exposure (-1 sheltered .. 1 exposed) of the base water. */
+  exposureAt(x: number, z: number) {
+    if (!this.exposure) throw Error("Water map not ready");
+    return this.exposure(x, z);
   }
   clear() {
     this.bodies = [];
-    this.distance = undefined;
+    this.distance = this.exposure = undefined;
   }
   addBody(body: WaterBody) {
     validateBodies([...this.bodies, body]);

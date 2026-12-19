@@ -160,7 +160,7 @@ if (params.has("probe"))
 else {
   let last = performance.now();
   renderer.setAnimationLoop((now) => {
-    draw(Math.min(0.05, (now - last) / 1000));
+    draw(Math.max(0, Math.min(0.05, (now - last) / 1000)));
     last = now;
   });
 }

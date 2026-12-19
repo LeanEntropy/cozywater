@@ -152,6 +152,50 @@ export function deriveCalm(calm: number): CalmDerived {
 }
 
 // ---------------------------------------------------------------------------------------
+// Ripple motion (shading only, no CPU height): each ripple layer travels at the phase speed of
+// the wavelength that dominates its slopes, and re-forms every few wave periods instead of
+// sliding as one rigid texture. Wind only sets the ripples' direction and amplitude (deriveCalm):
+// a given wavelength runs at the same speed in any wind, and no wind leaves no ripple to move.
+
+/** ripple tile sizes per metre of `3.5 * rippleScale`: the large layer, the fine one */
+export const RIPPLE_TILES = [2.4, 0.7] as const;
+/** the fixed fine-glitter detail tile (m) */
+export const RIPPLE_DETAIL_TILE = 1.7;
+/** The ripple texture's slopes peak at ~1/24 of a tile (textures.ts: the folded middle octave). */
+const RIPPLE_SLOPE_WAVES = 24;
+/** surface tension over density (m^3/s^2), clean water */
+const CAPILLARY = 7.4e-5;
+/** a ripple layer re-forms after this many of its wave periods (short waves decorrelate fast) */
+const RIPPLE_COHERENCE = 5;
+
+/** Phase speed (m/s) of a deep-water gravity-capillary wave of wavelength `lambda` (m). */
+export function ripplePhaseSpeed(lambda: number): number {
+  const k = (2 * Math.PI) / lambda;
+  return Math.sqrt(9.81 / k + CAPILLARY * k);
+}
+
+export interface RippleMotion {
+  /** phase speed (m/s): large layer, fine layer, fine-glitter detail */
+  speed: [number, number, number];
+  /** re-form period (s): large layer, fine layer */
+  period: [number, number];
+}
+
+/** How the ripple layers move for a ripple tile of `3.5 * rippleScale` m (both renderers). */
+export function rippleMotion(rippleScale: number): RippleMotion {
+  const tile = 3.5 * Math.max(rippleScale, 1e-3);
+  const lambda = [...RIPPLE_TILES.map((s) => s * tile), RIPPLE_DETAIL_TILE].map(
+    (s) => s / RIPPLE_SLOPE_WAVES,
+  );
+  const c = lambda.map(ripplePhaseSpeed);
+  const period = (i: number) => (RIPPLE_COHERENCE * (lambda[i] ?? 1)) / (c[i] ?? 1);
+  return {
+    speed: [c[0] ?? 0, c[1] ?? 0, c[2] ?? 0],
+    period: [period(0), period(1)],
+  };
+}
+
+// ---------------------------------------------------------------------------------------
 // Swell: a small Gerstner set, identical on CPU (waterAt) and GPU (vertex shader).
 // Only the sea uses it (look.swell > 0); amplitudes are small: the cozy sea never gets steep.
 

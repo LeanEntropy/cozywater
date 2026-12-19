@@ -11,7 +11,7 @@
 // baked map through its CPU twin (waterMap.ts mapBackedBodies): CPU == shader to 8-bit
 // precision, shown by tests/waterkit.spec.ts.
 //
-// Height = level + Gerstner swell x smoothstep(1.5, 8, depth) + wind waves. The shader also fades each
+// Height = level + Gerstner swell x smoothstep(1.5, 8, depth) + wind waves + surf crests. The shader also fades each
 // wave between 25 and 50 wavelengths from the camera; this twin is camera-independent, so it
 // matches the picture within ~160 m of the camera (the shortest wave, 6.5 m x 25).
 
@@ -37,6 +37,10 @@ export interface WaterBody {
   /** live wind waves: significant amplitude (m), wind direction and bank shelter (absent:
    * none). The shader reads the same numbers (uWindWaves). */
   windWaves?(): { readonly amp: number; readonly dirDeg: number; readonly shelter: number };
+  /** height (m) of the travelling surf crests at a wet point of the given depth at time t
+   * (absent: none). The base water of `Water` reads the shore map and the same function as
+   * both shaders (core/surf.ts). */
+  surfAt?(x: number, z: number, depth: number, t: number): number;
 }
 
 export interface WaterSample {
@@ -103,7 +107,8 @@ export function waterAt(
       ) +
       (wind
         ? windWaveHeight(x, z, t, wind.amp * windShelter(depth, wind.shelter), wind.dirDeg)
-        : 0),
+        : 0) +
+      (b.surfAt?.(x, z, depth, t) ?? 0),
     depth,
     flowX: fx * s,
     flowZ: fz * s,

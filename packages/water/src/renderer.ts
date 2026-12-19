@@ -55,6 +55,8 @@ interface SurfaceSettings {
   waves: number;
   depthTint: T.Color;
   absorption: number;
+  /** Surf cycles from the host's simulation (absent: integrated here from the forcing). */
+  cycles?: number;
 }
 
 export class WaterRenderer extends QuerySurface {
@@ -211,7 +213,10 @@ export class WaterRenderer extends QuerySurface {
     this.queries.time = t;
     const dt = t - this.lastTime;
     this.cycles =
-      dt >= 0 && dt < 0.5 ? this.cycles + (dt * frequency) / s.period : (t * frequency) / s.period;
+      s.cycles ??
+      (dt >= 0 && dt < 0.5
+        ? this.cycles + (dt * frequency) / s.period
+        : (t * frequency) / s.period);
     this.lastTime = t;
     this.options.shore.shoreUniforms.shoreCycle.value.set(
       this.cycles,

@@ -1,3 +1,4 @@
+import { boreEnergy, runUp, surfClock } from "./surf.js";
 // Squared Euclidean distance by separable lower envelopes of parabolas.
 // A finite sentinel handles scan lines containing no sites.
 export function shoreDistance(wet: Uint8Array, width: number, step = 1) {
@@ -54,6 +55,7 @@ export function shoreAt(
   z: number,
   step = 1,
   stride = 1,
+  channel = 0,
 ) {
   const height = data.length / (width * stride);
   if (x < 0 || z < 0 || x > width * step || z > height * step) return 28;
@@ -63,7 +65,9 @@ export function shoreAt(
     j = Math.floor(v);
   const read = (a: number, b: number) =>
     data[
-      stride * (Math.max(0, Math.min(height - 1, b)) * width + Math.max(0, Math.min(width - 1, a)))
+      stride *
+        (Math.max(0, Math.min(height - 1, b)) * width + Math.max(0, Math.min(width - 1, a))) +
+        channel
     ] ?? 0;
   const row = (b: number) => read(i, b) * (1 - u + i) + read(i + 1, b) * (u - i);
   return ((row(j) * (1 - v + j) + row(j + 1) * (v - j)) * 32) / 255 - 4;
@@ -95,15 +99,16 @@ export function shoreField(d: Uint8Array, w: number, res: number) {
   return out;
 }
 
-// CPU twin of swash.ts, also used by the shore survey. Bounded phase
-// modulation keeps adjacent stretches coherent even after hours of play.
+// CPU twin of the shaders' arrival(): the surf clock at the waterline with the constants of
+// a bare createShore() material, the newest bore's energy and the furthest run-up front of
+// the last three bores for a run of 1 m (core/surf.ts).
 export function shoreWave(x: number, z: number, cycles: number, exposure = 0) {
-  const patch = Math.sin(x * 0.213 - z * 0.161 + 0.7 * Math.sin(0.31 * z + 0.155 * x));
-  const along = 0.037 * x + 0.053 * z + 0.12 * patch;
-  const group = 0.74 * cycles + 0.29 * x + 0.19 * z + patch;
-  const phase = cycles + along + 0.2 * Math.sin(group);
-  const p = phase - Math.floor(phase);
-  const energy = (0.82 + 0.23 * Math.sin(group - 1.1) + 0.11 * patch) * (1 + 0.19 * exposure);
-  const rise = p < 0.35 ? p / 0.35 : (1 - p) / 0.65;
-  return { phase: p, energy, run: energy * rise * rise * (3 - 2 * rise) };
+  const shape = { cycles, rate: 0.74, incidence: 1, variation: 1, crowding: 0.625 };
+  const { clock, set, patch } = surfClock(x, z, shape);
+  const fronts = runUp(x, z, 1, exposure, shape);
+  return {
+    phase: clock - Math.floor(clock),
+    energy: boreEnergy(Math.floor(clock), set, patch, exposure, shape),
+    run: Math.max(...fronts.map((f) => f.front)),
+  };
 }
