@@ -1,4 +1,5 @@
-﻿import * as T from "three";
+﻿import { Floater } from "cozywater";
+import * as T from "three";
 import { bank, floating } from "../../props";
 import { stage } from "../../stage";
 import { duckling, raft, reeds } from "./models";
@@ -67,6 +68,22 @@ function moveRaft(time: number) {
 }
 moveRaft(0);
 duck.position.set(-2, 0.32, -0.24);
+// Afloat, the duckling rides the same surface as the raft: four probes for heave, pitch and roll,
+// and a wake from its motion through the water. Ashore it walks and leaves no wake.
+const float = new Floater(water, { points: "quad", radius: 0.34, tilt: 1, ease: 0.22 });
+const swim = { afloat: false, x: 0, z: 0, vx: 0, vz: 0 };
+water.addWakeSource({
+  pose: () =>
+    swim.afloat
+      ? { x: swim.x, z: swim.z, vx: swim.vx, vz: swim.vz, yaw: duck.rotation.y }
+      : undefined,
+  footprint: "box",
+  radius: 0.3,
+  halfLength: 0.42,
+  reserved: true,
+  // The shared vessel wiring's wake per metre of beam (tarn/vessel.ts).
+  strength: 0.06,
+});
 const body = { position: () => duck.position, radius: 0.42, strength: 0.085 };
 const button = document.createElement("button");
 document.querySelector("aside")?.prepend(button);
@@ -142,7 +159,19 @@ start((time, dt) => {
   shadow.visible = ground > 0.09;
   shadow.position.set(p.x, ground - 0.18, p.z);
   shadow.rotation.x = 0.19;
-  p.y = Math.max(ground, water.heightAt(p.x, p.z));
+  float.update(p, duck.rotation.y);
+  const afloat = float.y > ground;
+  if (dt > 0) {
+    swim.vx = (p.x - swim.x) / dt;
+    swim.vz = (p.z - swim.z) / dt;
+  }
+  Object.assign(swim, { afloat, x: p.x, z: p.z });
+  p.y = afloat ? float.y : ground;
+  duck.rotation.x = afloat ? float.pitch : 0;
   duck.rotation.z =
-    ground > 0 && (dx || dz) ? 0.11 * Math.sin(stride * 11.64) : 0.035 * Math.sin(time * 3);
+    !afloat && (dx || dz)
+      ? 0.11 * Math.sin(stride * 11.64)
+      : afloat
+        ? float.roll
+        : 0.035 * Math.sin(time * 3);
 });

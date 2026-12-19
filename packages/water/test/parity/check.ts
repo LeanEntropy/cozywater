@@ -1,5 +1,13 @@
 import { swellHeight, windShelter, windWaveHeight } from "cozywater";
-import { bakeWaterMap, shoreAt, shoreDistance, shoreWave, WaterMapCPU } from "cozywater/bake";
+import {
+  bakeWaterMap,
+  runUp,
+  shoreAt,
+  shoreDistance,
+  shoreWave,
+  surfWave,
+  WaterMapCPU,
+} from "cozywater/bake";
 import * as T from "three";
 import { swellUniforms } from "../../src/core/params";
 import { MAP_DEPTH_RANGE } from "../../src/core/waterMap";
@@ -144,8 +152,54 @@ function parity() {
     }
   }
   windMaterial.dispose();
+  // Surf: travelling crest height, slope and whitewater, and the run-up front of the previous
+  // bore, against core/surf.ts. Exposure 0, the constants of a bare createShore() material.
+  const surfMaterial = new T.ShaderMaterial({
+    uniforms,
+    vertexShader: material.vertexShader,
+    fragmentShader: `
+  ${MAP_SAMPLE_GLSL}
+  ${shoreline}
+  void main(){
+   vec2 p=gl_FragCoord.xy;
+   float sd=bankSample(p*uMapRect.zw).r;
+   float depth=mapSample(p).r*${MAP_DEPTH_RANGE}.0;
+   vec4 s=surfWave(p,sd,depth,0.,.12,9.);
+   vec3 c=surfClock(p);
+   float k=floor(c.x);
+   gl_FragColor=vec4(s.xyz,boreFront(c.x-k+1.,boreEnergy(k-1.,c,0.),1.1).x);
+  }`,
+  });
+  plane.material = surfMaterial;
+  const surf = [0, 0, 0, 0];
+  for (const t of times) {
+    uniforms.shoreCycle.value.x = t / 3.2;
+    renderer.setRenderTarget(target);
+    renderer.render(plane, new T.Camera());
+    renderer.readRenderTargetPixels(target, 0, 0, n, n, buffer);
+    const shape = { cycles: t / 3.2, rate: 0.74, incidence: 1, variation: 1, crowding: 0.625 };
+    for (let i = 0; i < n * n; i++) {
+      const x = (i % n) + 0.5,
+        z = Math.floor(i / n) + 0.5;
+      const w = surfWave(x, z, shoreAt(bytes, n, x, z), cpu.sample(x, z).depth, 0, 0.12, 9, shape);
+      const fronts = runUp(x, z, 1.1, 0, shape);
+      // The bore index changes where the clock crosses an integer. Skip those pixels.
+      const age = fronts[0]?.age ?? 0;
+      const ref = [
+        w.height,
+        w.slope,
+        w.foam,
+        age > 1e-3 && age < 1 - 1e-3 ? fronts[1]?.front : NaN,
+      ];
+      ref.forEach((v, c) => {
+        if (Number.isNaN(v)) return;
+        surf[c] = Math.max(surf[c] ?? 0, Math.abs((buffer[4 * i + c] ?? NaN) - (v ?? NaN)));
+      });
+    }
+  }
+  surfMaterial.dispose();
   for (const resource of [geometry, material, map, shore, target, renderer]) resource.dispose();
-  return { gpu, count: n * n * times.length, errors, wind, windSlope };
+  return { gpu, count: n * n * times.length, errors, wind, windSlope, surf };
 }
 Object.assign(window, { parity });
 

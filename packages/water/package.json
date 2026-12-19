@@ -1,6 +1,6 @@
 {
   "name": "cozywater",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "description": "WebGL2 water, shore waves and buoyancy for three.js",
   "license": "MIT",
   "repository": {

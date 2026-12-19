@@ -1,8 +1,8 @@
 ﻿import { Water } from "cozywater/webgpu";
 import * as T from "three/webgpu";
 
-// Isolate the terrain draw. Aim at a point 0.6 m up a translated bank,
-// where the crest reaches the camera ray and leaves a drying tide mark.
+// Isolate the terrain draw. Aim at a point 0.135 m up a translated bank, 2.7 cm above the
+// level, inside the height-limited run-up, where successive bores cover it and leave a drying mark.
 export async function shore() {
   const renderer = new T.WebGPURenderer();
   await renderer.init();
@@ -19,9 +19,9 @@ export async function shore() {
     throw Error("Expected native WebGPU adapter");
   }
   const camera = new T.PerspectiveCamera(45, 1, 0.08, 100);
-  camera.position.set(0.6, 6, 0);
+  camera.position.set(0.135, 6, 0);
   camera.up.set(0, 0, -1);
-  camera.lookAt(0.6, 2, 0);
+  camera.lookAt(0.135, 2, 0);
   const scene = new T.Scene();
   const geometry = new T.PlaneGeometry(10, 10).rotateX(-Math.PI / 2);
   const p = geometry.getAttribute("position");
@@ -39,6 +39,7 @@ export async function shore() {
     renderer,
     bounds: { size: 16 },
     level: 2,
+    preset: { wind: 1 },
     reflection: false,
     wake: false,
     environment: { bodyLight: new T.Color(1, 1, 1) },
@@ -63,9 +64,9 @@ export async function shore() {
     const dry = await pixel();
     water.applyShore(sand);
     const frames = [];
-    // Advance at fixed steps through the crest, retreat, drying and next crest.
-    for (const steps of [28, 32, 10, 10, 10, 18]) {
-      for (let i = 0; i < steps; i++) water.update(0.05);
+    // Sample every 0.1 s for 9 s: bores arrive, drain, leave a drying mark and return.
+    for (let f = 0; f < 90; f++) {
+      water.update(0.1);
       water.mesh.visible = false;
       frames.push(await pixel());
     }

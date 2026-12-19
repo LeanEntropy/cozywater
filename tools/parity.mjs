@@ -56,10 +56,16 @@ try {
       assert(max <= 0.002 && mean < 0.00001, "Wake mismatch in " + name);
     }
     const bank = await page.evaluate(() => window.shore());
-    console.log("WebGPU shore", bank);
-    const [crest, wet, , drying, , next] = bank.frames;
-    assert(crest[2] > crest[0] && next[2] > next[0], "Missing blue water sheet");
-    assert(wet[0] < drying[0] && drying[0] < bank.dry[0], "Expected dark, then drying sand");
+    const covered = bank.frames.map(([r, , b]) => b > r);
+    console.log("WebGPU shore", bank.dry, covered.map(Number).join(""));
+    // Separate bores: the sheet arrives at least twice, and between two arrivals the sand is
+    // uncovered, darker than dry and drying.
+    const starts = covered.flatMap((c, i) => (c && i && !covered[i - 1] ? [i] : []));
+    assert(starts.length >= 2, "Expected successive bores");
+    const gap = covered.slice(0, starts[1]).lastIndexOf(true) + 1;
+    const [first, last] = [bank.frames[gap], bank.frames[starts[1] - 1]];
+    assert(first[0] < bank.dry[0], "Expected a wet mark after the backwash");
+    assert(first[0] < last[0] && last[0] <= bank.dry[0], "Expected the mark to dry");
     assert.deepEqual(bank.restored, bank.dry);
     const results = await page.evaluate(() => window.transmission());
     console.log("WebGPU transmission", results);
@@ -83,6 +89,12 @@ try {
   // Wind waves: 5 cm significant amplitude. Height within 0.1 mm, slope within 0.001.
   assert(data.wind <= 0.0001, "CPU / GLSL mismatch in wind wave height");
   assert(data.windSlope <= 0.001, "CPU / GLSL mismatch in wind wave slope");
+  // Surf crests: height within 1 mm, slope within 0.01, whitewater within 0.01, run-up 2 mm.
+  for (const [i, tolerance] of [0.001, 0.01, 0.01, 0.002].entries())
+    assert(
+      data.surf[i] <= tolerance,
+      "CPU / GLSL mismatch in surf " + ["height", "slope", "foam", "run-up"][i],
+    );
 } finally {
   await browser?.close();
   await server.close();

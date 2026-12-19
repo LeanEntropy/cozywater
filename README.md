@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="https://www.youtube.com/watch?v=m7FyA8J5cUw">Video</a> ·
+  <a href="https://www.youtube.com/watch?v=m_TD26sP0jM">Video</a> ·
   <a href="#-quick-start">Quick start</a> ·
   <a href="examples">Examples</a> ·
   <a href="docs/getting-started.md">Docs</a> ·
@@ -31,17 +31,18 @@
 <p align="center"><sub>Cozywater is developed by <b>Ohad Barzilay (Civax)</b>.<br>
 	Developed as part of <b>CozyRaft</b> game, which is built using the <b>PlayDreams</b> harness.</sub></p>
 
-## 🎬 See it in CozyRaft
+## 🎬 Watch the film
 
 <p align="center">
-  <a href="https://www.youtube.com/watch?v=m7FyA8J5cUw"><img src="https://img.youtube.com/vi/m7FyA8J5cUw/maxresdefault.jpg" alt="CozyRaft dev journal: showing the water (YouTube)" width="80%"></a><br>
-  <sub>▶️ <a href="https://www.youtube.com/watch?v=m7FyA8J5cUw"><b>CozyRaft Dev Journal: Showing the water</b></a> on YouTube</sub>
+  <a href="https://www.youtube.com/watch?v=m_TD26sP0jM"><img src="https://img.youtube.com/vi/m_TD26sP0jM/maxresdefault.jpg" alt="Cozywater film, Tarn to Tide: a rubber duck drifts from a dawn lake to a lantern-lit beach (YouTube)" width="80%"></a><br>
+  <sub>▶️ <a href="https://www.youtube.com/watch?v=m_TD26sP0jM"><b>Cozywater: Tarn to Tide</b></a> on YouTube</sub>
 </p>
 
 ## ✨ Features
 
 **🏖️ Shore**
-- Waves **run up the beach** as a thin, see-through sheet of water, then drain back.
+- **Wave after wave.** Crests travel toward the bank, slow and crowd together as they shoal, then break into whitewater. Floating objects ride them.
+- Waves **run up the beach** as a thin, see-through sheet of water, then drain back, and the next bore runs over the last one's backwash.
 - **Broken foam lace** rides the leading edge and leaves a fading line behind.
 - **Wet sand** darkens where the water reached and dries between sets.
 - **Never in lockstep.** Every stretch of shore has its own timing, wave sets and broken crests, so the whole beach never breaks at once.
@@ -49,6 +50,7 @@
 
 **🌊 Surface**
 - Four presets, `pond`, `lake`, `river` and `sea`, with smooth blending between them.
+- **Wind raises real waves** and small ripples that re-form as they run downwind. No wind, calm water.
 - Colour that follows depth: aqua shallows, turquoise shelf, deep blue water.
 - Procedural lakebed and riverbed. No textures to download.
 
@@ -69,6 +71,15 @@
 ## Demos
 
 [Open the gallery](https://leanentropy.github.io/cozywater/) or pick a scene to try it in WebGL2 or WebGPU.
+
+### Tarn to Tide
+
+The flagship demos follow a rubber duck from a misty mountain tarn through glassy shallows to a golden beach. Paddle with W/S and A/D, or press Play film. Best on WebGPU, with a WebGL2 fallback.
+
+| [![Dawn Tarn](docs/media/demo-tarn-lake.jpg)<br>Dawn Tarn](https://leanentropy.github.io/cozywater/demos/tarn/lake/) | [![Glass Shallows](docs/media/demo-tarn-shallows.jpg)<br>Glass Shallows](https://leanentropy.github.io/cozywater/demos/tarn/shallows/) | [![Golden Beach](docs/media/demo-tarn-beach.jpg)<br>Golden Beach](https://leanentropy.github.io/cozywater/demos/tarn/beach/) |
+|:---:|:---:|:---:|
+
+### More scenes
 
 | [![Pine Island](docs/media/demo-island.jpg)<br>Pine Island](https://leanentropy.github.io/cozywater/island/) | [![Duckling Cove](docs/media/demo-wade.jpg)<br>Duckling Cove](https://leanentropy.github.io/cozywater/demos/wade/) | [![Hello Water](docs/media/demo-hello-water.jpg)<br>Hello Water](https://leanentropy.github.io/cozywater/hello-water/) |
 |:---:|:---:|:---:|
@@ -229,6 +240,8 @@ The full breakdown (surface, reflections, wake, draw calls, triangles, frame tim
 - [x] WebGPU backend with TSL (0.2.0)
 - [x] Interactive water near the player on WebGL2 and WebGPU (0.3.0)
 - [x] Live demo page
+- [x] Wind waves, travelling surf and re-forming ripples (0.3.3, 0.3.4)
+- [x] Tarn to Tide flagship demos (0.3.4)
 
 ## 🛠️ Development
 
@@ -246,6 +259,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and the [changelog](CHANGELOG.md).
 - Built for and extracted from **CozyRaft**, a cozy raft game by Ohad Barzilay (Civax).
 - The shore look is inspired by the stylized beaches of cozy diorama games.
 - The planar reflection camera and oblique clipping follow three.js's `Reflector` (MIT).
+- The travelling surf is an independent implementation of ideas from [Sierra Water](https://patch.gg/rehan/sierra-water) (MIT). No Sierra Water code is included. See [NOTICE](NOTICE).
 - All textures and scenery in the examples are generated in code. See [NOTICE](NOTICE).
 
 ## 📄 License

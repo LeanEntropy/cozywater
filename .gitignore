@@ -4,3 +4,5 @@ dist/
 coverage/
 packages/water/LICENSE
 packages/water/NOTICE
+film-out/
+/*.mp4

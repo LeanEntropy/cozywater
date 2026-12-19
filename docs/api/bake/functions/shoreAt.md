@@ -6,7 +6,7 @@
 
 # Function: shoreAt()
 
-> **shoreAt**(`data`, `width`, `x`, `z`, `step?`, `stride?`): `number`
+> **shoreAt**(`data`, `width`, `x`, `z`, `step?`, `stride?`, `channel?`): `number`
 
 ## Parameters
 
@@ -18,6 +18,7 @@
 | `z` | `number` | `undefined` |
 | `step?` | `number` | `1` |
 | `stride?` | `number` | `1` |
+| `channel?` | `number` | `0` |
 
 ## Returns
 

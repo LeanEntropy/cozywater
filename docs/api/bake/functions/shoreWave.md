@@ -27,7 +27,7 @@
 
 ### phase
 
-> **phase**: `number` = `p`
+> **phase**: `number`
 
 ### run
 

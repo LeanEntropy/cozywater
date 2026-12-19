@@ -9,6 +9,9 @@ const input = [
   "lake-shore-sdf",
   "river",
   "demos/wade",
+  "demos/tarn/lake",
+  "demos/tarn/shallows",
+  "demos/tarn/beach",
   "lookdev-shallows",
 ].map((name) => resolve("examples", name, "index.html"));
 const config = {

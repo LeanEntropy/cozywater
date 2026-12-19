@@ -39,7 +39,7 @@ scene.add(new T.Mesh(geometry, sand));
 
 Call `applyShore` once per bank material before rendering. Use a dedicated opaque material per water body. The hook uses world positions, so the height function must include any terrain transforms. It blends the sheet over the lit ground in `setupOutput` before the material applies fog. A standard colour map adds refracted grain. A custom `outputNode` that replaces the shaded result can bypass the effect. The host owns the geometry, material and colour map. Disposing the water restores the material hooks.
 
-Call `water.update(dt)` before rendering. The bank and surface use the same wave groups, distance field and lighting. The last crest leaves a dark tide mark that fades as the sand dries. Set `shore.swash.lace` to `false` to remove the bubbly edge and residue while keeping the sheet. Set `shore.swash` to `false` to leave the terrain untouched.
+Call `water.update(dt)` before rendering. The bank and surface use the same wave train, distance field and lighting. Each crest reaches the waterline as a foam bore, runs up the sand and drains back for longer than one wave period, so the next bore runs over the previous backwash. Each run-up leaves a dark tide mark that fades as the sand dries. Set `shore.swash.lace` to `false` to remove the bubbly edge and residue while keeping the sheet. Set `shore.swash` to `false` to leave the terrain untouched.
 
 ## Two distances
 
@@ -51,7 +51,7 @@ For a supplied SDF, provide `sdf`, `width`, `height` and an increasing `range`. 
 
 ## What moves
 
-Bands crowd together as they approach the bank. Oblique incidence offsets their arrival along the shore. Variation changes timing and breaks up crests. The longer set period groups waves into quieter and stronger runs. The colour ramp separates the thin sheet, shallow shelf and deep water.
+Separate crests travel toward the bank. They slow and crowd together as the water shoals, steepen and break into whitewater where the depth can no longer carry them, and flatten to nothing at the waterline. The surface really rises over each crest: `sample` and `heightAt` return the same height, so floating objects ride the incoming waves. `waveBands.amplitude` sets their height and `waveBands.reach` how far out they start. Each crest keeps its own height from offshore to the top of its run-up. Oblique incidence offsets their arrival along the shore. Variation changes timing and the height of each wave. The longer set period groups waves into quieter and stronger runs. With no wind and no distant swell there are no crests and no run-up. `surfWave`, `runUp` and `boreFront` in `cozywater/bake` expose the CPU functions. The colour ramp separates the thin sheet, shallow shelf and deep water.
 
 The terrain material draws the run-up, broken lace, residue and drying sand. On WebGL2, call `applySwash` on the bank material before compiling it. For a custom shader, merge the uniforms returned by `terrainSwashChunk()`, prepend its vertex and fragment definitions and call `cwSwashVertex(transformed)` in local space and `cwSwashFragment(outgoingLight)` before fog. Disposal restores the original material hooks.
 
