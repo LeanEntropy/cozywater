@@ -214,8 +214,6 @@ uniform float uShoreFoam;      // look
 uniform float uWakeFoam;       // look
 uniform float uGlitter;        // derived * look
 uniform float uShininess;      // derived
-uniform vec3 uSunDir;          // sun or moon direction
-uniform vec3 uSunColor;        // sun or moon radiance (linear, x intensity)
 uniform vec3 uSkyZenith;       // analytic sky (fallback reflection)
 uniform vec3 uSkyHorizon;
 uniform vec3 uFogColor;
@@ -629,7 +627,18 @@ void main() {
   // --- foam: the wake (stern wash, bow arms, the hull's contact line, rocks), the lapping shore,
   // riffles where fast water runs shallow. Soft and broken by noise: it dissolves, never a line.
   float foamFar = 1.0 - smoothstep(70.0, 170.0, dist);
-  float lip=1.-smoothstep(0.,.25+.42*crest,sd);
+  // Foam the breaking waves leave and the water carries (core/foamMap.ts). Where it is on, it
+  // replaces the standing line at the waterline and the bubbles lit in place by each crest.
+  vec2 torn=vec2(0.,1.);
+  if(foamRect.w>0.&&sd<shoreCycle.y&&dist<95.){
+    float known;
+    vec4 m=carriedFoam(vWorld.xz,known);
+    float d=mix(min(1.,crest),m.r+m.g*(1.-m.r),known)*(1.-smoothstep(30.,95.,dist));
+    if(d>.01)torn=foamLace(tFoam,vWorld.xz-m.ba,dFdx(vWorld.xz),dFdy(vWorld.xz),d);
+    torn.x*=foamRect.w*smoothstep(0.,.02,depth);
+  }
+  float lit=1.-foamRect.w;
+  float lip=lit*(1.-smoothstep(0.,.25+.42*crest,sd));
   vec2 contactUV=(vWorld.xz-contactOrigin)/64.;
   float edgeDist=max(abs(contactUV.x-.5),abs(contactUV.y-.5));
   float contact=0.;
@@ -639,9 +648,13 @@ void main() {
     // At the tideline the depth buffer sees the sand itself. Fade that
     // proxy out over the shelf, leaving explicit obstacle rings intact.
     float objectMask=max(smoothstep(.3,.9,sd),smoothstep(.035,.12,depth));
+    // Further out a flat beach is still close under the surface. Only something that stands
+    // clear of the mapped bed is an object: the bed itself never foams, whatever the view.
+    float below=gap*max(V.y,.01)*dist*gl_FragCoord.w;
+    objectMask*=smoothstep(.06,.16,depth+vWorld.y-uLevel-below);
     contact=max(contact,objectMask*.68*step(-.002,gap)*(1.-smoothstep(.015,.28,gap))*(1.-smoothstep(35.,55.,dist)));
   }
-  float shoreBand=shoreStrength*max(lip*(.19+.31*nearBank),crest*.65)*(1.-smoothstep(24.,85.,dist));
+  float shoreBand=shoreStrength*max(lip*(.19+.31*nearBank),lit*crest*.65)*(1.-smoothstep(24.,85.,dist));
 
   float spd = length(flow);
   float riffle = smoothstep(0.35, 1.0, spd) * (1.0 - smoothstep(0.12, 0.9, depth));
@@ -652,7 +665,7 @@ void main() {
   riffle*=cwFoam.z;
 #endif
   // Whitewater on the breaking crests: caused by the waves, not the waterline foam setting.
-  float surge=crest*1.3*(1.-smoothstep(24.,85.,dist));
+  float surge=lit*crest*1.3*(1.-smoothstep(24.,85.,dist));
 #ifdef CW_CONTROLS
   surge*=cwFoam.x;
 #endif
@@ -690,6 +703,13 @@ void main() {
     water = mix(water, foamCol * max(a, foamK), foamK);
     a = max(a, foamK * smoothstep(0.0, 0.03, depth));
   }
+  // Where the sheet thins over the sand only the foam itself stays opaque.
+  float film=1.;
+#ifdef CW_SAND
+  film=smoothstep(0.,.18,depth);
+#endif
+  film=torn.x+(1.-torn.x)*film;
+  water=mix(water,foamLight(sunVis)*torn.y*a,torn.x/max(film,1e-4));
   // cozywater:beforeColor
   vec3 col = water / max(a, 1e-3);
   col = mix(col, water, step(a, 1e-3));
@@ -705,8 +725,7 @@ void main() {
  if(showWake)col=vec3(abs(wk.xy),wk.z);
 #ifdef CW_SAND
  // Only hosts with a continuous bank mesh can reveal real sand.
- float filmAlpha=smoothstep(0.,.18,depth);
- gl_FragColor=vec4(col,filmAlpha);
+ gl_FragColor=vec4(col,film);
 #else
  gl_FragColor=vec4(col,1.);
 #endif

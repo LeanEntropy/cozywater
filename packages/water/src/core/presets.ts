@@ -13,6 +13,8 @@ export interface QualitySettings {
   /** Segments around the surface grid. The spacing near the camera is 38.4 / grid metres,
    * which sets the shortest wind wave the mesh can carry. */
   grid: number;
+  /** Texels across the carried foam map, or 0 to draw the wash without one. */
+  foamMap: number;
 }
 export const tiers: Record<Tier, QualitySettings> = {
   low: {
@@ -24,6 +26,7 @@ export const tiers: Record<Tier, QualitySettings> = {
     contactFoam: false,
     detail: false,
     grid: 128,
+    foamMap: 0,
   },
   medium: {
     scale: 0.94,
@@ -34,6 +37,7 @@ export const tiers: Record<Tier, QualitySettings> = {
     contactFoam: false,
     detail: false,
     grid: 192,
+    foamMap: 256,
   },
   high: {
     scale: 1.25,
@@ -44,6 +48,7 @@ export const tiers: Record<Tier, QualitySettings> = {
     contactFoam: true,
     detail: false,
     grid: 256,
+    foamMap: 384,
   },
   ultra: {
     scale: 1.25,
@@ -54,6 +59,7 @@ export const tiers: Record<Tier, QualitySettings> = {
     contactFoam: true,
     detail: true,
     grid: 288,
+    foamMap: 384,
   },
 };
 export function quality(input: Tier | Partial<QualitySettings> = "medium", base = tiers.medium) {
@@ -63,6 +69,8 @@ export function quality(input: Tier | Partial<QualitySettings> = "medium", base 
     q.grid < 16 ||
     q.grid > 1024 ||
     !(q.scale > 0) ||
+    !Number.isSafeInteger(q.foamMap) ||
+    (q.foamMap !== 0 && (q.foamMap < 64 || q.foamMap > 1024 || q.foamMap % 2 !== 0)) ||
     ![1, 2].includes(q.density)
   )
     throw Error("Invalid water quality");

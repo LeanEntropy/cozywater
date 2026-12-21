@@ -1,6 +1,8 @@
 import { swellHeight, windShelter, windWaveHeight } from "cozywater";
 import {
   bakeWaterMap,
+  boreFoam,
+  boreSpeed,
   runUp,
   shoreAt,
   shoreDistance,
@@ -167,7 +169,8 @@ function parity() {
    vec4 s=surfWave(p,sd,depth,0.,.12,9.);
    vec3 c=surfClock(p);
    float k=floor(c.x);
-   gl_FragColor=vec4(s.xyz,boreFront(c.x-k+1.,boreEnergy(k-1.,c,0.),1.1).x);
+   vec3 b=boreFront(c.x-k+1.,boreEnergy(k-1.,c,0.),1.1);
+   gl_FragColor=vec4(s.xyz,b.x);
   }`,
   });
   plane.material = surfMaterial;
@@ -198,13 +201,38 @@ function parity() {
     }
   }
   surfMaterial.dispose();
+  // Foam of a run-up front: age across, duration of the uprush down.
+  const foamMaterial = new T.ShaderMaterial({
+    uniforms,
+    vertexShader: material.vertexShader,
+    fragmentShader: `
+  ${shoreline}
+  void main(){
+   float age=gl_FragCoord.x/12.,run=gl_FragCoord.y/20.;
+   gl_FragColor=vec4(boreFoam(age,gl_FragCoord.y/30.),boreSpeed(age,.9,run,boreFront(age,.9,run).z),0.,0.);
+  }`,
+  });
+  plane.material = foamMaterial;
+  renderer.setRenderTarget(target);
+  renderer.render(plane, new T.Camera());
+  renderer.readRenderTargetPixels(target, 0, 0, n, n, buffer);
+  foamMaterial.dispose();
+  let foam = 0,
+    speed = 0;
+  for (let i = 0; i < n * n; i++) {
+    const ref = boreFoam(((i % n) + 0.5) / 12, (Math.floor(i / n) + 0.5) / 30);
+    foam = Math.max(foam, Math.abs((buffer[4 * i] ?? NaN) - ref));
+    const v = boreSpeed(((i % n) + 0.5) / 12, 0.9, (Math.floor(i / n) + 0.5) / 20, 0.625);
+    speed = Math.max(speed, Math.abs((buffer[4 * i + 1] ?? NaN) - v));
+  }
   for (const resource of [geometry, material, map, shore, target, renderer]) resource.dispose();
-  return { gpu, count: n * n * times.length, errors, wind, windSlope, surf };
+  return { gpu, count: n * n * times.length, errors, wind, windSlope, surf, foam, speed };
 }
 Object.assign(window, { parity });
 
 Object.assign(window, {
   shore: async () => (await import("./shore.js")).shore(),
+  foam: async () => (await import("./foam.js")).foam(),
   wakes: async () => (await import("./wakes.js")).wakes(),
   transmission: async () => (await import("./transmission.js")).transmission(),
 });

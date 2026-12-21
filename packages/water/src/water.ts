@@ -1,4 +1,5 @@
 import * as T from "three";
+import { foamCarry } from "./core/foamMap.js";
 import type { InteractiveOptions } from "./core/interactive.js";
 import { lampInputs } from "./core/lamps.js";
 import type { InteractiveField } from "./webgl2/interactive.js";
@@ -23,11 +24,13 @@ export type { ShoreOptions } from "./core/simulation.js";
 import type { WaterBody } from "./core/waterAt.js";
 import { MAP_DEPTH_RANGE } from "./core/waterMap.js";
 import { WaterRenderer } from "./renderer.js";
+import { FoamMap } from "./webgl2/foamMap.js";
 import { inject, type WaterHook } from "./webgl2/hooks.js";
 import { BodyLayers } from "./webgl2/layers.js";
 import { sceneLighting } from "./webgl2/lighting.js";
 import { SceneSources } from "./webgl2/sceneSources.js";
 import { createShore } from "./webgl2/swash.js";
+import { addLace } from "./webgl2/textures.js";
 import type { WaterEnv } from "./webgl2/waterMaterial.js";
 
 export interface WaterOptions extends HostOptions {
@@ -66,6 +69,7 @@ export class Water extends WaterRenderer implements WaterBackend {
   private environment: Partial<WaterEnv>;
   private tier: Tier;
   private readonly simulation: Simulation;
+  private foamMap?: FoamMap | undefined;
   constructor(host: WaterOptions) {
     const { scene, level = 0, reflection = {}, wake = {} } = host;
     const simulation = new Simulation(host);
@@ -165,6 +169,7 @@ export class Water extends WaterRenderer implements WaterBackend {
     this.queries.install(next, bounds);
     this.layers.reinstall();
     this.mesh.material.setMap(next.tex, bounds);
+    this.foamMap?.clock.reset();
     previous?.dispose();
   }
   private resize(q: QualitySettings) {
@@ -245,6 +250,29 @@ export class Water extends WaterRenderer implements WaterBackend {
     if (shore.ramp?.sheet) this.sheet.value.set(shore.ramp.sheet);
     this.options.shore.contacts.setFoam(s.rings, s.streaks, forcing.strength);
   }
+  /** Breaking waves leave foam in a map the surface and the sand share (core/foamMap.ts). */
+  private carryFoam(dt: number) {
+    if (!this.queries.ready) return;
+    const { renderer, camera } = this.host;
+    const size = this.simulation.foamMap;
+    const weight = size ? foamCarry(this.look, this.simulation.time) : 0;
+    if (this.foamMap && this.foamMap.clock.resolution !== size) {
+      this.foamMap.dispose();
+      this.foamMap = undefined;
+    }
+    if (!this.foamMap) {
+      if (
+        !weight ||
+        (!renderer.extensions.has("EXT_color_buffer_float") &&
+          !renderer.extensions.has("EXT_color_buffer_half_float"))
+      )
+        return;
+      const { uniforms } = this.mesh.material;
+      addLace(uniforms.tFoam?.value);
+      this.foamMap = new FoamMap(size, uniforms);
+    }
+    this.foamMap.update(renderer, dt, camera.position, this.simulation.cycles, weight);
+  }
   /** Call once before the host renders. Offscreen passes never run inside a mirror draw. */
   update(dt: number) {
     if (this.disposed) throw Error("Water disposed");
@@ -254,6 +282,7 @@ export class Water extends WaterRenderer implements WaterBackend {
     const { x, z } = camera.position;
     for (const lamp of this.lamps) lamp.update();
     this.updateSurface();
+    this.carryFoam(dt);
     super.setLighting({ ...sceneLighting(scene), ...this.environment }, this.shoreWhite);
     this.field?.update(renderer, dt);
     this.layers.update();
@@ -333,6 +362,7 @@ export class Water extends WaterRenderer implements WaterBackend {
     this.cleanup.clear();
     this.disableInteractive();
     this.layers.dispose();
+    this.foamMap?.dispose();
     super.dispose();
   }
 }

@@ -1,4 +1,5 @@
 import * as T from "three";
+import { LACE_TILES } from "../core/foamMap.js";
 import { SURF_BREAK, SURF_DRAIN, SURF_S0 } from "../core/surf.js";
 import type { MapRect } from "../core/waterMap.js";
 import { createContacts } from "./contacts.js";
@@ -60,6 +61,19 @@ vec4 surfWave(vec2 p,float sd,float depth,float exposure,float height,float reac
  float foam=breaking*min(1.,.75*(smoothstep(1.-front*.7,1.,g)*b+tail*tail*a));
  return vec4(amp*(profile-.5*local),amp*rise*SURF_CROWD/(2.*root),foam,shoal*local);
 }
+// Where crests break (core/foamMap.ts): x new foam on the crest, y what the last one left there.
+// z: crest phase, floor = the newest crest that passed, fract = cycles since.
+vec3 surfFoam(vec2 p,float sd,float depth,float exposure,float height,float reach,vec3 c){
+ float psi=c.x+SURF_CROWD*(sqrt(max(0.,sd)+${glsl(SURF_S0)})-${glsl(Math.sqrt(SURF_S0))});
+ float shoal=1.-smoothstep(0.,reach,sd);
+ float n=floor(psi),g=psi-n;
+ float a=boreEnergy(n,c,exposure),b=boreEnergy(n+1.,c,exposure);
+ float breaking=smoothstep(.4,.9,height*shoal*mix(a,b,g)*.7/max(1e-5,${glsl(SURF_BREAK)}*depth));
+ float front=.5-.36*breaking;
+ // The lip spills down the face. Just behind the crest the source dies and the residue is left.
+ float lip=smoothstep(1.-front*.6,1.,g)*b+(1.-smoothstep(0.,.1,g))*a;
+ return vec3(breaking*min(1.,lip),breaking*a*exp(-1.3*g),psi);
+}
 // The run-up of a bore that reached the waterline age cycles ago: x front, y mark, z peak age.
 vec3 boreFront(float age,float energy,float run){
  float reach=run*energy;
@@ -69,12 +83,34 @@ vec3 boreFront(float age,float energy,float run){
  float u=(age-peak)/(${glsl(SURF_DRAIN)}*peak);
  return vec3(u<1.?reach*(1.-u*u):0.,reach,peak);
 }
+// Speed of the front in metres inland per cycle (the slope of boreFront over age).
+float boreSpeed(float age,float energy,float run,float peak){
+ float reach=run*energy,drain=${glsl(SURF_DRAIN)}*peak;
+ if(reach<=0.||age<0.)return 0.;
+ if(age<peak)return 2.*reach*(1.-age/peak)/peak;
+ float u=(age-peak)/drain;
+ return u<1.?-2.*reach*u/drain:0.;
+}
+// Foam churned up by the front: from nothing at the arrival, then only fading.
+float boreFoam(float age,float peak){
+ float p=max(peak,1e-4);
+ return smoothstep(0.,.3*p,age)*(1.-.55*min(1.,age/p))*(1.-clamp((age-p)/(${glsl(SURF_DRAIN)}*p),0.,1.));
+}
+// New foam at a running front while the carried foam map is on. The crest delivers its own foam to
+// the waterline, so the front starts white there, and stops making foam as it slows to the turn.
+float runFoam(float age,float peak){
+ float u=age/max(peak,1e-4);
+ return age<0.?0.:(1.-.7*min(1.,u))*(1.-smoothstep(.6,1.05,u));
+}
 `;
 export const shoreline = `
 uniform sampler2D tShore,tLace;
 uniform vec4 shoreRect,shoreCycle;
 uniform vec3 shoreLight;
+uniform vec3 uSunDir,uSunColor; // towards the sun or moon, linear radiance
 uniform float shoreStrength;
+uniform sampler2D tFoamMap;
+uniform vec4 foamRect; // centre x, centre z, 1/size, how much of the wash the map draws
 #ifdef CW_CONTROLS
 uniform vec4 cwWave,cwFilm;
 uniform vec3 cwSheet;
@@ -91,6 +127,36 @@ vec4 bankSample(vec2 uv){
  if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.))))return vec4(28.,0.,0.,0.);
  vec4 m=texture2D(tShore,uv); return vec4(m.r*32.-4.,m.gba*2.-1.);
 }
+// The carried foam at a point: density fresh, residue, carried offset (m). w beyond the map.
+vec4 carriedFoam(vec2 p,out float known){
+ vec2 d=(p-foamRect.xy)*foamRect.z;
+ known=1.-smoothstep(.42,.49,max(abs(d.x),abs(d.y)));
+ return known>0.?textureLod(tFoamMap,d+.5,0.):vec4(0.);
+}
+// Foam covering the share d of the surface: x opacity, y shade. Dense foam is a pierced sheet,
+// thin foam a web of strands with soft edges. The shade is thicker foam brighter than its thin
+// edges, and a slight relief lit from the sun's side.
+vec2 foamLace(sampler2D lace,vec2 at,vec2 dx,vec2 dy,float d){
+ const mat2 turn=mat2(.8,.6,-.6,.8);
+ float wide=length(dx)+1e-6,tall=length(dy)+1e-6;
+ float lod=log2(256.*sqrt(wide*tall));
+ float strands=textureLod(lace,at/${glsl(LACE_TILES[0])},lod-(${glsl(Math.log2(LACE_TILES[0]))})).a;
+ float web=textureLod(lace,turn*at/${glsl(LACE_TILES[1])},lod-(${glsl(Math.log2(LACE_TILES[1]))})).a;
+ // The strands only wear down so far. From there they fade as a whole, still joined.
+ float h=(strands*.6+web*.4-.5)*1.3+.24+.67*d-.5;
+ // Where a pixel spans many holes the threshold widens into plain coverage.
+ float blur=smoothstep(.02,.35,max(wide,tall));
+ float body=smoothstep(mix(-.05,-.4,blur),mix(.28,.62,blur),h);
+ vec2 sun=normalize(uSunDir.xz+1e-5);
+ float rise=strands-textureLod(lace,(at+sun*.018)/${glsl(LACE_TILES[0])},lod-(${glsl(Math.log2(LACE_TILES[0]))})).a;
+ return vec2(body*(.95*smoothstep(0.,.75,d)),
+             .84+.16*body+clamp(rise*.5,-.14,.14)*(1.-blur));
+}
+// Light on the foam: the sky from above and the sun, which still reaches its rough bubbles when
+// it stands low.
+vec3 foamLight(float open){
+ return shoreLight*.84+uSunColor*open*(.075+.2*max(0.,uSunDir.y))*smoothstep(-.02,.06,uSunDir.y);
+}
 vec2 arrival(vec2 p,float exposure){
  vec3 c=surfClock(p);
  return vec2(c.x,boreEnergy(floor(c.x),c,exposure));
@@ -104,6 +170,8 @@ export function createShore(rect: MapRect) {
     shoreCycle: { value: new T.Vector4() }, // cycles, reach, shelf depth, run
     shoreStrength: { value: 1 },
     shoreLight: { value: new T.Color() },
+    tFoamMap: { value: null as T.Texture | null },
+    foamRect: { value: new T.Vector4(0, 0, 1, 0) },
   };
   // Composite over the lit bottom before fog. No colour copy or duplicate geometry.
   const filmUniforms: Record<string, T.IUniform> = {};
@@ -124,7 +192,7 @@ export function createShore(rect: MapRect) {
       `
  varying vec3 shorePoint;
  uniform sampler2D tRipple;
- uniform vec3 uShallow,uSkyHorizon,uSkyZenith,uSunDir,uSunColor;
+ uniform vec3 uShallow,uSkyHorizon,uSkyZenith;
  uniform float uGlitter,uMapOn;
  uniform vec4 uMapRect;
  uniform sampler2D tMap;
@@ -169,7 +237,14 @@ export function createShore(rect: MapRect) {
      float lacy=.89+.24*fleck.g+.09*fleck.r;
      float under=max(0.,-shorePoint.y)*6.;
      float surf=smoothstep(.6,1.1,shoreCycle.w);
-     float cover=0.,damp=0.,thickness=0.,rim=0.,advect=0.,older=-1.,inside=-1.;
+     // The foam line lies on real metres: the depth wedge of a flat beach would smear it wide.
+     float wet=max(0.,bank.x);
+     vec2 dpx=dFdx(p),dpy=dFdy(p);
+     vec2 bubblesAt=p/.94+rip*.013;
+     // The sheet floods a flat foot of the beach at once. Foam has to travel every metre of it.
+     float shore=max(0.,-bank.x),far=max(dry,shore);
+     float carry=foamRect.w,ahead=0.;
+     float cover=0.,damp=0.,thickness=0.,lace=0.,older=-1.,inside=-1.;
      for(int j=2;j>=0;j--){
        float age=a0+float(j);
        float energy=boreEnergy(n0-float(j),clockAt,bank.w);
@@ -177,14 +252,25 @@ export function createShore(rect: MapRect) {
        float ins=bf.x*lacy-dry+under;
        float live=step(1e-4,bf.x)+step(1e-4,under);
        float c=smoothstep(0.,.065,ins)*min(1.,live);
-       float up=step(age,bf.z);
        float drain=clamp((age-bf.z)/(${glsl(SURF_DRAIN)}*max(bf.z,1e-4)),0.,1.);
-       // A bore running over the previous backwash churns a wider, brighter foam line.
-       float over=up*smoothstep(0.,.06,older)*smoothstep(-.02,.02,ins);
-       float width=mix(.05+.04*fleck.g,.13+.1*fleck.g+.05*surf,up)*(1.+.8*over);
-       float band=(1.-smoothstep(.01,width,abs(ins-.3*width)))*c;
-       float edgeFoam=band*mix(.7*(1.-drain),1.-.55*age/max(bf.z,1e-4),up)*(1.+.5*over);
-       if(edgeFoam>rim){rim=edgeFoam;advect=bf.x;}
+       float run=bf.x*lacy-far+wet;
+       ahead=max(ahead,c*smoothstep(0.,.065,run)*(1.-smoothstep(.06,.3,run))*runFoam(age,bf.z));
+       // The map replaces these bubbles where it carries the foam.
+       if(carry<1.){
+         // The uprush gives way to the backwash around the turn, not in one frame.
+         float up=1.-smoothstep(.75*bf.z,1.2*bf.z,age);
+         // A bore running over the previous backwash churns a wider, brighter foam line.
+         float edge=bf.x*lacy-dry+wet;
+         float over=up*smoothstep(0.,.06,older)*smoothstep(-.02,.02,edge);
+         float width=mix(.05+.04*fleck.g,.13+.1*fleck.g+.05*surf,up)*(1.+.8*over);
+         float band=(1.-smoothstep(.01,width,abs(edge-.3*width)))*c;
+         float rim=band*boreFoam(age,bf.z)*(1.+.5*over);
+         if(rim>.01){
+           // Each bore carries its own bubbles, so a newer bore never moves an older one's.
+           vec2 bubbles=textureGrad(tLace,bubblesAt+bank.yz*bf.x/.94,dpx/.94,dpy/.94).rg;
+           lace=max(lace,smoothstep(.58-.13*surf,.96-.08*surf,bubbles.r*.72+bubbles.g*.24+min(rim,1.)*(.17+.22*fleck.g))*min(1.,rim*1.6));
+         }
+       }
        cover=max(cover,c);
        inside=max(inside,ins);
        thickness=max(thickness,smoothstep(0.,.48,ins)*(1.-.7*drain)*c);
@@ -223,9 +309,33 @@ export function createShore(rect: MapRect) {
      float alignSun=clamp(dot(wetR,uSunDir),0.,1.);
      float glint=pow(alignSun,48.)*.096+pow(alignSun,340.)*1.1*cover;
      result+=uSunColor*glint*gloss*surf*max(cover,damp)*visibility*smoothstep(0.,.05,uSunDir.y)*min(1.,uGlitter);
-     // Bubbles ride the front up the beach and are drawn back by the backwash.
-     vec2 bubbles=texture2D(tLace,p/.94+bank.yz*advect*.64+rip*.013).rg;
-     float lace=cover*smoothstep(.58-.13*surf,.96-.08*surf,bubbles.r*.72+bubbles.g*.24+min(rim,1.)*(.17+.22*fleck.g))*min(1.,rim*1.6);
+     lace*=cover;
+     if(carry>0.){
+       vec2 torn=vec2(0.,1.);
+       // Deeper than this the water surface itself shows the foam.
+       if(shorePoint.y>-.02){
+         // The map knows metres from the waterline. Look up the point this height and lobe of the
+         // sheet corresponds to, so the foam ends where the sheet does.
+         vec2 sea=bank.yz/max(.2,length(bank.yz));
+         float known;
+         vec4 m=carriedFoam(p-sea*(max(dry/lacy,shore)-shore),known);
+         // Below the still waterline the sand is always under water, bore or not.
+         float sheet=max(cover,1.-smoothstep(-.004,0.,shorePoint.y));
+         float d=max(m.r*sheet,ahead);
+         d=mix(ahead,d+m.g*(1.-d)*max(sheet,damp),known);
+         if(d>.01){
+           // The offset is in real metres. Read at the stretched point it would squeeze the lace.
+           m.ba=carriedFoam(p,known).ba;
+           torn=foamLace(tLace,p-m.ba,dpx,dpy,d);
+           torn.x*=smoothstep(-.02,0.,shorePoint.y);
+         }
+       }
+#ifdef CW_CONTROLS
+       torn.x*=cwFilm.y;
+#endif
+       result=mix(result,foamLight(visibility)*torn.y,torn.x*carry);
+       lace*=1.-carry;
+     }
 #ifdef CW_CONTROLS
      lace*=cwFilm.y;
 #endif

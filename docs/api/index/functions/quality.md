@@ -29,6 +29,12 @@
 
 > **detail**: `boolean`
 
+### foamMap
+
+> **foamMap**: `number`
+
+Texels across the carried foam map, or 0 to draw the wash without one.
+
 ### full
 
 > **full**: `boolean`

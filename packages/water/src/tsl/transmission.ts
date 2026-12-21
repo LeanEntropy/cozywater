@@ -83,5 +83,5 @@ export function opaqueHit(
     .mul(valid.select(1, 0));
   const hit = mix(depth, hitGap.max(0), weight);
   const color = viewportTexture(useOffset.select(offset, screenUV)).rgb;
-  return { color, hit, weight, opaqueGap };
+  return { color, hit, weight, opaqueGap, below: gap };
 }

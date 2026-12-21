@@ -1,8 +1,8 @@
 ﻿import { Water } from "cozywater/webgpu";
 import * as T from "three/webgpu";
 
-// Isolate the terrain draw. Aim at a point 0.135 m up a translated bank, 2.7 cm above the
-// level, inside the height-limited run-up, where successive bores cover it and leave a drying mark.
+// Isolate the terrain draw. The pixel read back lies 0.1 m up a translated bank, 2 cm above
+// the level, well inside the height-limited run-up (4 cm), where successive bores cover it and leave a drying mark.
 export async function shore() {
   const renderer = new T.WebGPURenderer();
   await renderer.init();
@@ -19,9 +19,9 @@ export async function shore() {
     throw Error("Expected native WebGPU adapter");
   }
   const camera = new T.PerspectiveCamera(45, 1, 0.08, 100);
-  camera.position.set(0.135, 6, 0);
+  camera.position.set(0.08, 6, 0);
   camera.up.set(0, 0, -1);
-  camera.lookAt(0.135, 2, 0);
+  camera.lookAt(0.08, 2, 0);
   const scene = new T.Scene();
   const geometry = new T.PlaneGeometry(10, 10).rotateX(-Math.PI / 2);
   const p = geometry.getAttribute("position");

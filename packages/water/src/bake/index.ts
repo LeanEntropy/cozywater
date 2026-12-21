@@ -1,7 +1,9 @@
 export { shoreAt, shoreDistance, shoreField, shoreWave } from "../core/shoreDistance.js";
 export {
   boreEnergy,
+  boreFoam,
   boreFront,
+  boreSpeed,
   runUp,
   type SurfShape,
   surfClock,

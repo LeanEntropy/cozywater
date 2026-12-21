@@ -126,6 +126,26 @@ export function boreFront(age: number, energy: number, run: number, crowding: nu
   return { front: u < 1 ? reach * (1 - u * u) : 0, mark: reach, peak };
 }
 
+/** Speed of the front in metres inland per cycle: the slope of `boreFront` over `age`. */
+export function boreSpeed(age: number, energy: number, run: number, crowding: number) {
+  const reach = run * energy;
+  const { peak } = boreFront(age, energy, run, crowding);
+  if (!(reach > 0) || age < 0) return 0;
+  if (age < peak) return (2 * reach * (1 - age / peak)) / peak;
+  const drain = SURF_DRAIN * peak;
+  const u = (age - peak) / drain;
+  return u < 1 ? (-2 * reach * u) / drain : 0;
+}
+
+/** Strength 0..1 of the foam a bore's front churns up, `age` cycles after it reached the
+ * waterline. It starts from nothing, grows as the front runs up the sand and then only fades:
+ * through the turn and the whole backwash, without a step. */
+export function boreFoam(age: number, peak: number) {
+  const p = Math.max(peak, 1e-4);
+  const drained = Math.min(1, Math.max(0, (age - p) / (SURF_DRAIN * p)));
+  return smoothstep(0, 0.3 * p, age) * (1 - 0.55 * Math.min(1, age / p)) * (1 - drained);
+}
+
 /** The run-up fronts (m inland) of the last three bores at a point on the waterline. Index 0
  * is the newest. A newer front can be below an older, still draining one: it runs over it. */
 export function runUp(x: number, z: number, run: number, exposure: number, s: SurfShape) {

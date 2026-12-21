@@ -77,7 +77,16 @@ test("first reflection clips at water level with either depth convention", async
   mirror.dispose();
 });
 
-import { runUp, shoreAt, shoreDistance, shoreField, shoreWave, surfWave } from "cozywater/bake";
+import {
+  boreFoam,
+  boreFront,
+  runUp,
+  shoreAt,
+  shoreDistance,
+  shoreField,
+  shoreWave,
+  surfWave,
+} from "cozywater/bake";
 
 test("shore EDT matches brute-force distances on both sides including islands and empty rows", () => {
   const w = 13,
@@ -166,6 +175,26 @@ test("surf crests travel shoreward, vary in height and each bore runs over the l
   // No wind and no swell: no crests and no run-up.
   assert.equal(surfWave(3, -12, 2, 1, 0, 0, 14, shape).height, 0);
   assert.ok(runUp(3, -12, 0, 0, shape).every((bore) => bore.front === 0));
+});
+test("bore foam grows from nothing, then only fades, without a step at the turn or the arrival", () => {
+  for (const energy of [0.3, 0.6, 0.9, 1.3]) {
+    const { peak } = boreFront(0, energy, 1.14, 0.625);
+    assert.equal(boreFoam(0, peak), 0);
+    // One 60 Hz frame of a 2.6 s wave. A bore half as strong is born in proportionally less time.
+    const frame = 1 / 60 / 2.6;
+    let last = 0,
+      top = 0;
+    for (let age = frame; age < 3; age += frame) {
+      const foam = boreFoam(age, peak);
+      assert.ok(Math.abs(foam - last) < (0.06 * 0.65) / Math.min(0.65, peak), `${energy} ${age}`);
+      if (age > 0.3 * peak) assert.ok(foam <= last + 1e-9 || last < top, `${energy} ${age}`);
+      top = Math.max(top, foam);
+      last = foam;
+    }
+    assert.ok(top > 0.75 && top <= 1);
+    assert.equal(boreFoam(2.31 * peak, peak), 0);
+  }
+  assert.equal(boreFoam(0.5, 0), 0);
 });
 test("shore curvature favours headlands over coves and preserves distance", () => {
   const mask = Uint8Array.from({ length: 41 ** 2 }, (_, i) =>

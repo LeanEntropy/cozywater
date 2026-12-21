@@ -134,6 +134,138 @@ export function makeFoamTexture(): THREE.DataTexture {
   return tex;
 }
 
+/**
+ * Foam lace: the walls left between bubbles of many sizes. Wide cells carry the main strands and
+ * small cells a finer web inside them. Both are warped, and the strands swell and thin along
+ * their length. Walls stay joined however thin they get, so sparse foam is still a web and not
+ * scraps. The result is ranked: keeping the texels above 1 - d leaves the share d of the sheet.
+ */
+export function laceField(N: number): Uint8Array {
+  let seed = 9127;
+  const rnd = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  /** Tiling value noise of p cells along a side over the whole texture, -0.5..0.5. */
+  const noise = (p: number) => {
+    const lattice = Float32Array.from({ length: p * p }, rnd);
+    const cell = (i: number) => Math.floor(((i + 0.5) / N) * p);
+    const blend = Float32Array.from({ length: N }, (_, i) => {
+      const f = ((i + 0.5) / N) * p - cell(i);
+      return f * f * (3 - 2 * f);
+    });
+    const low = Uint16Array.from(blend, (_, i) => cell(i)),
+      high = low.map((c) => (c + 1) % p);
+    const out = new Float32Array(N * N);
+    for (let y = 0; y < N; y++) {
+      const top = p * (low[y] ?? 0),
+        bottom = p * (high[y] ?? 0),
+        fy = blend[y] ?? 0;
+      for (let x = 0; x < N; x++) {
+        const l = low[x] ?? 0,
+          h = high[x] ?? 0,
+          fx = blend[x] ?? 0;
+        const a = lattice[top + l] ?? 0,
+          b = lattice[top + h] ?? 0,
+          c = lattice[bottom + l] ?? 0,
+          d = lattice[bottom + h] ?? 0;
+        out[y * N + x] = (a + (b - a) * fx) * (1 - fy) + (c + (d - c) * fx) * fy - 0.5;
+      }
+    }
+    return out;
+  };
+  /** Share of the field below each value, 0..1. */
+  const rank = (field: Float32Array) => {
+    const sorted = field.slice().sort();
+    return field.map((v) => {
+      let low = 0,
+        high = sorted.length - 1;
+      while (low < high) {
+        const mid = (low + high) >> 1;
+        if ((sorted[mid] ?? 0) < v) low = mid + 1;
+        else high = mid;
+      }
+      return low / (sorted.length - 1);
+    });
+  };
+  /** Distance to the nearest wall between warped, unequal cells, p of them along a side. */
+  const walls = (p: number, warps: [number, number][]) => {
+    // Position and size of each cell. A few are much larger than the rest.
+    const cells = Float32Array.from({ length: p * p * 3 }, (_, i) =>
+      i % 3 === 2 ? 1.5 * rnd() ** 3 : rnd(),
+    );
+    const bend = warps.map(([gain, scale]) => ({ gain, x: noise(scale), y: noise(scale) }));
+    const out = new Float32Array(N * N);
+    for (let i = 0; i < N * N; i++) {
+      const u = ((i % N) + 0.5) / N,
+        v = (Math.floor(i / N) + 0.5) / N;
+      let x = u,
+        y = v;
+      for (const b of bend) {
+        x += b.gain * (b.x[i] ?? 0);
+        y += b.gain * (b.y[i] ?? 0);
+      }
+      x *= p;
+      y *= p;
+      x -= p * Math.floor(x / p);
+      y -= p * Math.floor(y / p);
+      const ix = Math.floor(x),
+        iy = Math.floor(y);
+      let near = 9,
+        next = 9;
+      for (let dy = -3; dy <= 3; dy++) {
+        const row = p * ((iy + dy + p) % p);
+        for (let dx = -3; dx <= 3; dx++) {
+          const o = 3 * (row + ((ix + dx + p) % p));
+          const ax = x - ix - dx - (cells[o] ?? 0),
+            ay = y - iy - dy - (cells[o + 1] ?? 0),
+            size = cells[o + 2] ?? 0;
+          const square = ax * ax + ay * ay;
+          if (square >= (next + size) ** 2) continue;
+          const d = Math.sqrt(square) - size;
+          if (d < near) {
+            next = near;
+            near = d;
+          } else if (d < next) next = d;
+        }
+      }
+      out[i] = next - near;
+    }
+    return rank(out);
+  };
+  const strands = walls(8, [
+    [0.12, 4],
+    [0.06, 11],
+    [0.02, 31],
+  ]);
+  const web = walls(26, [
+    [0.03, 9],
+    [0.016, 29],
+    [0.008, 61],
+  ]);
+  const patch = [noise(5), noise(12), noise(37)] as const;
+  const swell = [noise(6), noise(17)] as const;
+  const field = strands.map((strand, i) => {
+    const at = (f: Float32Array) => f[i] ?? 0;
+    const thin = Math.min(1, Math.max(0, 0.5 + 0.9 * at(swell[0]) + 0.5 * at(swell[1])));
+    return (
+      Math.min(strand, 0.1 + 0.95 * at(web) + 0.25 * thin) +
+      0.22 * (at(patch[0]) + 0.6 * at(patch[1]) + 0.35 * at(patch[2]))
+    );
+  });
+  return Uint8Array.from(rank(field), (v) => Math.round(255 * (1 - v)));
+}
+/** Add the lace to the spare channel of a foam texture, once, when carried foam first needs it. */
+export function addLace(foam: THREE.DataTexture) {
+  if (foam.userData.lace) return;
+  const data = foam.image.data as Uint8Array;
+  laceField(foam.image.width).forEach((v, i) => {
+    data[4 * i + 3] = v;
+  });
+  foam.userData.lace = true;
+  foam.needsUpdate = true;
+}
+
 export function makeRippleTexture(anisotropy = 1): THREE.DataTexture {
   const N = 256;
   let seed = 9871;

@@ -289,6 +289,12 @@ Returns false when disabled by the Low tier default.
 
 > **detail**: `boolean`
 
+###### quality.foamMap
+
+> **foamMap**: `number`
+
+Texels across the carried foam map, or 0 to draw the wash without one.
+
 ###### quality.full
 
 > **full**: `boolean`

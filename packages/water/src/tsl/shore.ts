@@ -5,6 +5,7 @@ import type { Simulation } from "../core/simulation.js";
 import { SURF_BREAK, SURF_DRAIN, SURF_HEIGHT, SURF_S0 } from "../core/surf.js";
 import type { createContacts } from "../webgl2/contacts.js";
 import { makeFoamTexture } from "../webgl2/textures.js";
+import { foamReader } from "./foamMap.js";
 
 type Scalar = Node<"float">;
 type Point = Node<"vec2">;
@@ -13,6 +14,7 @@ export function shoreline(sim: Simulation, contacts: ReturnType<typeof createCon
   const origin = uniform(contactOrigin.value),
     contactMap = texture(tContact.value),
     foam = texture(makeFoamTexture());
+  const carry = foamReader(foam);
   const strength = uniform(0);
   const runLength = uniform(0),
     cycles = uniform(0),
@@ -45,16 +47,16 @@ export function shoreline(sim: Simulation, contacts: ReturnType<typeof createCon
     contactFoam.value = settings.contactFoam ? 1 : 0;
   }
   // TSL twin of core/surf.ts.
-  function surfClock(p: Point) {
+  function surfClock(p: Point, at: Scalar = cycles) {
     const patch = p
       .dot(vec2(0.213, -0.161))
       .add(p.dot(vec2(0.155, 0.31)).sin().mul(0.7))
       .sin();
     const along = p.dot(vec2(0.037, 0.053)).add(patch.mul(0.12)).mul(0.4);
     const set = p.dot(vec2(0.29, 0.19)).add(patch);
-    const clock = cycles
+    const clock = at
       .add(along.mul(incidence))
-      .add(rate.mul(cycles).add(set).sin().mul(variation).mul(0.2));
+      .add(rate.mul(at).add(set).sin().mul(variation).mul(0.2));
     return { clock, set, patch };
   }
   type Clock = ReturnType<typeof surfClock>;
@@ -64,10 +66,10 @@ export function shoreline(sim: Simulation, contacts: ReturnType<typeof createCon
     return group.mul(single).sub(1).mul(variation).add(1).mul(exposure.mul(0.19).add(1));
   }
   /** Travelling crests: height (m), gradient along the seaward direction, whitewater, near. */
-  function surf(p: Point, sd: Scalar, depth: Scalar, exposure: Scalar) {
+  function surf(p: Point, sd: Scalar, depth: Scalar, exposure: Scalar, at: Scalar = cycles) {
     const height = amplitude.mul(SURF_HEIGHT);
     const shoal = smoothstep(0, reach, sd).oneMinus();
-    const c = surfClock(p);
+    const c = surfClock(p, at);
     const root = sd.max(0).add(SURF_S0).sqrt();
     const psi = c.clock.add(crowding.mul(root.sub(Math.sqrt(SURF_S0))));
     const n = psi.floor(),
@@ -107,6 +109,56 @@ export function shoreline(sim: Simulation, contacts: ReturnType<typeof createCon
       near: on.select(shoal.mul(local), float(0)),
     };
   }
+  /** Where crests break (webgl2/swash.ts surfFoam): new foam, what the last crest left, phase. */
+  function surfFoam(sd: Scalar, depth: Scalar, exposure: Scalar, c: Clock) {
+    const psi = c.clock.add(crowding.mul(sd.max(0).add(SURF_S0).sqrt().sub(Math.sqrt(SURF_S0))));
+    const shoal = smoothstep(0, reach, sd).oneMinus();
+    const n = psi.floor(),
+      g = psi.sub(n);
+    const a = boreEnergy(n, c, exposure),
+      b = boreEnergy(n.add(1), c, exposure);
+    const raw = amplitude
+      .mul(SURF_HEIGHT)
+      .mul(shoal)
+      .mul(mix(a, b, g))
+      .mul(0.7);
+    const breaking = smoothstep(0.4, 0.9, raw.div(depth.mul(SURF_BREAK).max(1e-5)));
+    const front = breaking.mul(-0.36).add(0.5);
+    // The lip spills down the face. Just behind the crest the source dies and the residue is left.
+    const lip = smoothstep(front.mul(-0.6).add(1), 1, g)
+      .mul(b)
+      .add(smoothstep(0, 0.1, g).oneMinus().mul(a));
+    return {
+      born: breaking.mul(lip.min(1)),
+      left: breaking.mul(a).mul(g.mul(-1.3).exp()),
+      psi,
+    };
+  }
+  /** Speed of the front in metres inland per cycle (core/surf.ts boreSpeed). */
+  function boreSpeed(age: Scalar, energy: Scalar, peak: Scalar) {
+    const reach = runLength.mul(energy);
+    const p = peak.max(1e-6),
+      drain = p.mul(SURF_DRAIN);
+    const u = age.sub(peak).div(drain);
+    const back = u.lessThan(1).select(reach.mul(u).mul(-2).div(drain), float(0));
+    const up = reach.mul(2).mul(age.div(p).oneMinus()).div(p);
+    return reach
+      .greaterThan(0)
+      .and(age.greaterThanEqual(0))
+      .select(age.lessThan(peak).select(up, back), float(0));
+  }
+  /** New foam at a running front while the carried foam map is on (webgl2/swash.ts runFoam). */
+  function runFoam(age: Scalar, peak: Scalar) {
+    const u = age.div(peak.max(1e-4));
+    return age.lessThan(0).select(
+      float(0),
+      u
+        .min(1)
+        .mul(-0.7)
+        .add(1)
+        .mul(smoothstep(0.6, 1.05, u).oneMinus()),
+    );
+  }
   /** The run-up of a bore that reached the waterline `age` cycles ago (core/surf.ts boreFront). */
   function boreFront(age: Scalar, energy: Scalar) {
     const reach = runLength.mul(energy);
@@ -126,6 +178,13 @@ export function shoreline(sim: Simulation, contacts: ReturnType<typeof createCon
       peak,
     };
   }
+  /** Foam churned up by the front (core/surf.ts boreFoam). */
+  function boreFoam(age: Scalar, peak: Scalar) {
+    const p = peak.max(1e-4);
+    return smoothstep(0, p.mul(0.3), age)
+      .mul(age.div(p).min(1).mul(-0.55).add(1))
+      .mul(age.sub(p).div(p.mul(SURF_DRAIN)).saturate().oneMinus());
+  }
   function coverage(
     p: Point,
     dist: Scalar,
@@ -137,6 +196,7 @@ export function shoreline(sim: Simulation, contacts: ReturnType<typeof createCon
     near: Scalar,
     crest: Scalar,
     opaqueGap: Scalar,
+    clearance: Scalar,
     wake: Scalar,
   ) {
     if (sim.host.shore?.foam === false) return { alpha: float(0), shore: float(0) };
@@ -154,12 +214,17 @@ export function shoreline(sim: Simulation, contacts: ReturnType<typeof createCon
         .mul(smoothstep(35, 55, eye).oneMinus())
         .mul(opaqueGap.greaterThanEqual(-0.002).select(0.68, 0))
         .mul(objectMask)
+        // Only something that stands clear of the mapped bed is an object, not the bed itself.
+        .mul(smoothstep(0.06, 0.16, clearance))
         .mul(contactFoam),
     );
-    const lip = smoothstep(0, crest.mul(0.42).add(0.25), dist).oneMinus();
+    // The carried foam replaces the standing line at the waterline and the bubbles lit in place
+    // by each crest.
+    const lit = carry.rect.w.oneMinus();
+    const lip = smoothstep(0, crest.mul(0.42).add(0.25), dist).oneMinus().mul(lit);
     const band = lip
       .mul(near.mul(0.31).add(0.19))
-      .max(crest.mul(0.65))
+      .max(crest.mul(0.65).mul(lit))
       .mul(smoothstep(24, 85, eye).oneMinus());
     const riffle = smoothstep(0.35, 1, current.length()).mul(
       smoothstep(0.12, 0.9, depth).oneMinus(),
@@ -173,7 +238,10 @@ export function shoreline(sim: Simulation, contacts: ReturnType<typeof createCon
     const bubbles = a.b.max(fine.b.mul(0.78).mul(full));
     const fm = mix(a.rg, fine.gr, full.mul(0.4));
     // Whitewater on the breaking crests: caused by the waves, not the waterline foam setting.
-    const surge = crest.mul(1.3).mul(smoothstep(24, 85, eye).oneMinus());
+    const surge = crest
+      .mul(1.3)
+      .mul(lit)
+      .mul(smoothstep(24, 85, eye).oneMinus());
     const strength = ring
       .add(wake)
       .add(band.mul(foamStrength).add(riffle).add(surge).mul(0.8))
@@ -203,6 +271,12 @@ export function shoreline(sim: Simulation, contacts: ReturnType<typeof createCon
     surfClock,
     boreEnergy,
     boreFront,
+    boreFoam,
+    boreSpeed,
+    surfFoam,
+    runFoam,
+    carry,
+    reach,
     cycles,
     rate,
     variation,
@@ -213,6 +287,7 @@ export function shoreline(sim: Simulation, contacts: ReturnType<typeof createCon
     coverage,
     dispose() {
       foam.value.dispose();
+      carry.dispose();
     },
   };
 }

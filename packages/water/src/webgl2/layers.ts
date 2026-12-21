@@ -115,6 +115,8 @@ export class BodyLayers {
         uFlowSpeed: { value: 0 },
         uFlow: { value: new T.Vector2() },
         uFlowOn: { value: 0 },
+        // The carried foam map follows the shore of the base water only.
+        foamRect: { value: new T.Vector4(0, 0, 1, 0) },
         // A different height cannot reuse the base plane's projection.
         ...(b.level !== base.level ? { uReflSource: { value: 0 } } : {}),
       },

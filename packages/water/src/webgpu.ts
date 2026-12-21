@@ -4,6 +4,7 @@ import {
   PatchInputs,
   type WaterPoint,
 } from "./core/interactive.js";
+import { FoamField } from "./tsl/foamMap.js";
 import { InteractiveField } from "./tsl/interactive.js";
 
 export type { Disturber, InteractiveOptions, WaterPoint } from "./core/interactive.js";
@@ -11,6 +12,7 @@ export type { Disturber, InteractiveOptions, WaterPoint } from "./core/interacti
 import * as T from "three";
 import type { NodeMaterial, WebGPURenderer } from "three/webgpu";
 import type { WaterBackend } from "./core/backend.js";
+import { foamCarry } from "./core/foamMap.js";
 import {
   type PresetInput,
   presetWaves,
@@ -27,6 +29,7 @@ import { WakeField } from "./tsl/wakeField.js";
 import { createContacts } from "./webgl2/contacts.js";
 import { surfaceGrid } from "./webgl2/grid.js";
 import { sceneLighting } from "./webgl2/lighting.js";
+import { addLace } from "./webgl2/textures.js";
 import type { WaterEnv } from "./webgl2/waterMaterial.js";
 
 export { Floater } from "./buoyancy.js";
@@ -67,6 +70,7 @@ export class Water extends QuerySurface implements WaterBackend {
   private disposed = false;
   private version = 0;
   private field: InteractiveField | undefined;
+  private foamMap: FoamField | undefined;
   private tier: Tier;
   private density = 0;
   private shoreWhite = 0;
@@ -109,6 +113,7 @@ export class Water extends QuerySurface implements WaterBackend {
     this.shore.value = maps.shore;
     this.nodes.map.value = maps.tex;
     this.nodes.shore.value = maps.shore;
+    this.foamMap?.clock.reset();
     this.density = density;
     this.maps?.dispose();
     this.maps = maps;
@@ -177,6 +182,24 @@ export class Water extends QuerySurface implements WaterBackend {
   setPreset(preset: PresetInput, options?: { blend?: number }) {
     this.simulation.setPreset(preset, options);
   }
+  /** Breaking waves leave foam in a map the surface and the sand share (core/foamMap.ts). */
+  private carryFoam(dt: number) {
+    if (!this.maps) return;
+    const sim = this.simulation;
+    const size = sim.foamMap;
+    const weight = size ? foamCarry(this.look, sim.time) : 0;
+    if (this.foamMap && this.foamMap.clock.resolution !== size) {
+      this.foamMap.dispose();
+      this.foamMap = undefined;
+    }
+    if (!this.foamMap) {
+      if (!weight) return;
+      const { bands, map, shore } = this.nodes;
+      addLace(bands.foam.value as T.DataTexture);
+      this.foamMap = new FoamField(size, bands, map, shore, sim.bounds);
+    }
+    this.foamMap.update(this.host.renderer, dt, this.host.camera.position, sim.cycles, weight);
+  }
   update(dt: number) {
     if (this.disposed) throw Error("Water disposed");
     const sim = this.simulation;
@@ -187,6 +210,7 @@ export class Water extends QuerySurface implements WaterBackend {
     this.mesh.position.set(x, 0, z);
     this.mesh.visible = true;
     this.nodes.update({ ...sceneLighting(scene), ...this.environment }, this.shoreWhite);
+    this.carryFoam(dt);
     this.nodes.planar.value = this.mirror.render(this.mesh, sim.settings) ? 1 : 0;
     this.contacts.setFoam(
       this.look.shore.rings,
@@ -232,6 +256,7 @@ export class Water extends QuerySurface implements WaterBackend {
     this.disposed = true;
     this.queries.ripples = undefined;
     this.field?.dispose();
+    this.foamMap?.dispose();
     this.mesh.removeFromParent();
     this.mesh.geometry.dispose();
     this.nodes.film.dispose();
