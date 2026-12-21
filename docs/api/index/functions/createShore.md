@@ -138,6 +138,14 @@
 
 > **shoreUniforms**: `object`
 
+#### shoreUniforms.foamRect
+
+> **foamRect**: `object`
+
+#### shoreUniforms.foamRect.value
+
+> **value**: `Vector4`
+
 #### shoreUniforms.shoreCycle
 
 > **shoreCycle**: `object`
@@ -169,6 +177,14 @@
 #### shoreUniforms.shoreStrength.value
 
 > **value**: `number` = `1`
+
+#### shoreUniforms.tFoamMap
+
+> **tFoamMap**: `object`
+
+#### shoreUniforms.tFoamMap.value
+
+> **value**: `Texture`\<`unknown`, `TextureEventMap`\> \| `null`
 
 #### shoreUniforms.tLace
 

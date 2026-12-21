@@ -55,8 +55,13 @@ try {
       assert(name === "clear" ? peak === 0 && max === 0 : peak > 0.1);
       assert(max <= 0.002 && mean < 0.00001, "Wake mismatch in " + name);
     }
+    const carried = await page.evaluate(() => window.foam());
+    console.log("WebGPU carried foam", carried);
+    assert(carried.peak[0] > 0.5 && carried.peak[1] > 0.1, "Expected carried foam");
+    assert(carried.mean.every((e) => e <= 0.002) && carried.far <= 0.002, "Carried foam mismatch");
     const bank = await page.evaluate(() => window.shore());
-    const covered = bank.frames.map(([r, , b]) => b > r);
+    // The thin sheet tints the sand: covered, the pixel gains blue that wet or dry sand lacks.
+    const covered = bank.frames.map(([, , b]) => b > 2 * bank.dry[2]);
     console.log("WebGPU shore", bank.dry, covered.map(Number).join(""));
     // Separate bores: the sheet arrives at least twice, and between two arrivals the sand is
     // uncovered, darker than dry and drying.
@@ -95,6 +100,8 @@ try {
       data.surf[i] <= tolerance,
       "CPU / GLSL mismatch in surf " + ["height", "slope", "foam", "run-up"][i],
     );
+  assert(data.foam <= 0.001, "CPU / GLSL mismatch in run-up foam");
+  assert(data.speed <= 0.001, "CPU / GLSL mismatch in run-up speed");
 } finally {
   await browser?.close();
   await server.close();

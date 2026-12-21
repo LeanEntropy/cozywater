@@ -670,6 +670,7 @@ export function surface(
       near,
       crest,
       scene.opaqueGap,
+      depth.add(positionWorld.y).sub(level).sub(scene.below),
       wk.z.mul(wakeFoam),
     );
     const foamLight = bodyLight.rgb
@@ -684,17 +685,25 @@ export function surface(
       .mul(wk.z.min(1))
       .mul(smoothstep(0.42, 0.8, sparks).mul(0.4).add(0.03));
     const foamColor = mix(foamLight, shoreLight.rgb, coverage.shore);
+    const torn =
+      host.shore?.foam === false
+        ? vec2(0, 1)
+        : bands.carry.surface(p, dist, depth, crest, eye.length(), bands.reach, L);
+    const tornLight = bands.carry.light(shoreLight.rgb, sun.rgb, L, mapped.a).mul(torn.y);
+    // Where the sheet thins over the sand only the foam itself stays opaque.
+    const film = mix(mix(1, smoothstep(0, 0.18, depth), sand), 1, torn.x);
+    const lively = mix(
+      (patch ? base.mul(focusGain) : base).add(highlight).add(wakeLight),
+      foamColor,
+      coverage.alpha,
+    );
     return vec4(
       mix(
-        mix(
-          (patch ? base.mul(focusGain) : base).add(highlight).add(wakeLight),
-          foamColor,
-          coverage.alpha,
-        ),
+        mix(lively, tornLight, torn.x.div(film.max(1e-4))),
         fog,
         exp(eye.dot(eye).mul(density).mul(density).negate()).oneMinus(),
       ),
-      mix(1, smoothstep(0, 0.18, depth), sand),
+      film,
     );
   });
   function setPatch(field?: InteractiveField) {
@@ -759,6 +768,7 @@ export function surface(
   }
   return {
     sand,
+    bands,
     film: terrainFilm(
       sim,
       bands,

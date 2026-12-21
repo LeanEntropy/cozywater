@@ -47,9 +47,42 @@ Max absolute velocity of one component, in m/s. Also set look.flowSpeed to this 
 
 ### foam?
 
-> `optional` **foam?**: `false` \| \{ `erosion?`: `number`; `rings?`: `number`; `streaks?`: `number`; `waterline?`: `number`; \}
+> `optional` **foam?**: `false` \| \{ `carry?`: `boolean`; `erosion?`: `number`; `rings?`: `number`; `streaks?`: `number`; `waterline?`: `number`; \}
 
 Rings from 0 to 1 control the incoming arc. Values up to 2 also wrap foam around obstacles as wind and swell increase.
+
+#### Union Members
+
+`false`
+
+***
+
+##### Type Literal
+
+\{ `carry?`: `boolean`; `erosion?`: `number`; `rings?`: `number`; `streaks?`: `number`; `waterline?`: `number`; \}
+
+##### carry?
+
+> `optional` **carry?**: `boolean`
+
+Breaking waves leave foam that the water carries up the sand and back. Default true.
+Needs a tier with a foam map (Medium and up) and enough wind or swell to break.
+
+##### erosion?
+
+> `optional` **erosion?**: `number`
+
+##### rings?
+
+> `optional` **rings?**: `number`
+
+##### streaks?
+
+> `optional` **streaks?**: `number`
+
+##### waterline?
+
+> `optional` **waterline?**: `number`
 
 ***
 

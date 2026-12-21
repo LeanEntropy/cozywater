@@ -25,7 +25,17 @@ export interface ShoreOptions extends Omit<BakeOptions, "level" | "density"> {
   variation?: number;
   swash?: false | { height?: number; lace?: boolean };
   /** Rings from 0 to 1 control the incoming arc. Values up to 2 also wrap foam around obstacles as wind and swell increase. */
-  foam?: false | { waterline?: number; rings?: number; streaks?: number; erosion?: number };
+  foam?:
+    | false
+    | {
+        waterline?: number;
+        rings?: number;
+        streaks?: number;
+        erosion?: number;
+        /** Breaking waves leave foam that the water carries up the sand and back. Default true.
+         * Needs a tier with a foam map (Medium and up) and enough wind or swell to break. */
+        carry?: boolean;
+      };
   ramp?: { sheet?: string; shallow?: string; deep?: string; shelf?: number };
 }
 export interface HostOptions {
@@ -129,6 +139,11 @@ export class Simulation {
     this.bounds = bounds;
     this.settings = q;
     this.look = look;
+  }
+  /** Texels across the carried foam map, 0 when the host or the tier turns it off. */
+  get foamMap() {
+    const { foam } = this.host.shore ?? {};
+    return foam === false || foam?.carry === false ? 0 : this.settings.foamMap;
   }
   load() {
     return loadWaterMaps(this.bounds, bakeOptions(this.host, this.settings));

@@ -98,39 +98,76 @@ export function terrainFilm(
               damp: Node<"float"> = float(0),
               thick: Node<"float"> = float(0),
               older: Node<"float"> = float(-1);
-            const rim = float(0).toVar(),
-              advect = float(0).toVar();
+            // The foam line lies on real metres: the depth wedge of a flat beach would smear it.
+            const wet = bank.r.mul(32).sub(4).max(0);
+            const bubblesAt = p.div(0.94).add(rip.mul(0.013)).toVar();
+            const dx = dFdx(p).toVar(),
+              dy = dFdy(p).toVar();
+            const front = float(0).toVar();
+            const { carry } = bands;
+            let ahead: Node<"float"> = float(0);
+            // The sheet floods a flat foot of the beach at once. Foam has to travel every metre.
+            const inland = bank.r.mul(-32).add(4).max(0);
             for (const j of [2, 1, 0]) {
               const age = a0.add(j);
               const bore = bands.boreFront(age, bands.boreEnergy(n0.sub(j), clockAt, exposure));
               const ins = bore.front.mul(lacy).sub(dry).add(under);
               const live = step(1e-4, bore.front).add(step(1e-4, under)).min(1);
-              const c = smoothstep(0, 0.065, ins).mul(live);
-              const up = step(age, bore.peak);
-              const drain = age.sub(bore.peak).div(bore.peak.max(1e-4).mul(SURF_DRAIN)).saturate();
-              // A bore running over the previous backwash churns a wider, brighter foam line.
-              const over = up.mul(smoothstep(0, 0.06, older)).mul(smoothstep(-0.02, 0.02, ins));
-              const width = mix(
-                fleck.g.mul(0.04).add(0.05),
-                fleck.g.mul(0.1).add(0.13).add(surf.mul(0.05)),
-                up,
-              ).mul(over.mul(0.8).add(1));
-              const band = smoothstep(0.01, width, ins.sub(width.mul(0.3)).abs())
-                .oneMinus()
-                .mul(c);
-              const edgeFoam = band
-                .mul(
-                  mix(
-                    drain.oneMinus().mul(0.7),
-                    age.div(bore.peak.max(1e-4)).mul(-0.55).add(1),
+              const c = smoothstep(0, 0.065, ins).mul(live).toVar();
+              const drain = age
+                .sub(bore.peak)
+                .div(bore.peak.max(1e-4).mul(SURF_DRAIN))
+                .saturate()
+                .toVar();
+              const run = bore.front.mul(lacy).sub(dry.max(inland)).add(wet);
+              ahead = ahead.max(
+                c
+                  .mul(smoothstep(0, 0.065, run))
+                  .mul(smoothstep(0.06, 0.3, run).oneMinus())
+                  .mul(bands.runFoam(age, bore.peak)),
+              );
+              // The map replaces these bubbles where it carries the foam.
+              const before = older;
+              if (lace)
+                If(carry.rect.w.lessThan(1), () => {
+                  // The uprush gives way to the backwash around the turn, not in one frame.
+                  const up = smoothstep(bore.peak.mul(0.75), bore.peak.mul(1.2), age).oneMinus();
+                  // A bore running over the previous backwash churns a wider, brighter foam line.
+                  const edge = bore.front.mul(lacy).sub(dry).add(wet);
+                  const over = up
+                    .mul(smoothstep(0, 0.06, before))
+                    .mul(smoothstep(-0.02, 0.02, edge));
+                  const width = mix(
+                    fleck.g.mul(0.04).add(0.05),
+                    fleck.g.mul(0.1).add(0.13).add(surf.mul(0.05)),
                     up,
-                  ),
-                )
-                .mul(over.mul(0.5).add(1));
-              If(edgeFoam.greaterThan(rim), () => {
-                rim.assign(edgeFoam);
-                advect.assign(bore.front);
-              });
+                  ).mul(over.mul(0.8).add(1));
+                  const band = smoothstep(0.01, width, edge.sub(width.mul(0.3)).abs())
+                    .oneMinus()
+                    .mul(c);
+                  const rim = band
+                    .mul(bands.boreFoam(age, bore.peak))
+                    .mul(over.mul(0.5).add(1))
+                    .toVar();
+                  If(rim.greaterThan(0.01), () => {
+                    // Each bore carries its own bubbles, so a newer bore never moves an older one's.
+                    const bubbles = foam
+                      .sample(bubblesAt.add(direction.mul(bore.front).div(0.94)))
+                      .grad(dx.div(0.94), dy.div(0.94)).rg;
+                    front.assign(
+                      front.max(
+                        smoothstep(
+                          surf.mul(-0.13).add(0.58),
+                          surf.mul(-0.08).add(0.96),
+                          bubbles.r
+                            .mul(0.72)
+                            .add(bubbles.g.mul(0.24))
+                            .add(rim.min(1).mul(fleck.g.mul(0.22).add(0.17))),
+                        ).mul(rim.mul(1.6).min(1)),
+                      ),
+                    );
+                  });
+                });
               cover = cover.max(c);
               thick = thick.max(smoothstep(0, 0.48, ins).mul(drain.mul(-0.7).add(1)).mul(c));
               const mark = bore.mark.mul(lacy);
@@ -141,7 +178,7 @@ export function terrainFilm(
                     smoothstep(bore.peak, bore.peak.mul(1 + SURF_DRAIN).add(1.2), age).oneMinus(),
                   ),
               );
-              older = older.max(ins.mul(drain.oneMinus()));
+              older = older.max(ins.mul(drain.oneMinus())).toVar();
             }
             const margin = smoothstep(1.34, 1.55, dry).oneMinus();
             cover = cover.mul(taper).mul(margin);
@@ -196,23 +233,40 @@ export function terrainFilm(
               .mul(glitter.min(1));
             let color = mix(sand, sheet, cover).add(sheen);
             if (lace) {
-              // Bubbles ride the front up the beach and are drawn back by the backwash.
-              const bubbles = foam.sample(
-                p.div(0.94).add(direction.mul(advect).mul(0.64)).add(rip.mul(0.013)),
-              ).rg;
-              const front = cover
-                .mul(
-                  smoothstep(
-                    surf.mul(-0.13).add(0.58),
-                    surf.mul(-0.08).add(0.96),
-                    bubbles.r
-                      .mul(0.72)
-                      .add(bubbles.g.mul(0.24))
-                      .add(rim.min(1).mul(fleck.g.mul(0.22).add(0.17))),
-                  ),
-                )
-                .mul(rim.mul(1.6).min(1));
-              color = mix(color, light.mul(0.94), front.mul(0.79).mul(bands.strength));
+              const shown = front.mul(cover).toVar();
+              const [wetted, covered, running] = [damp, cover, ahead];
+              const torn = vec2(0, 1).toVar();
+              // Deeper than this the water surface itself shows the foam.
+              If(carry.rect.w.greaterThan(0).and(h.greaterThan(-0.02)), () => {
+                // The map knows metres from the waterline. Look up the point this height and lobe
+                // of the sheet corresponds to, so the foam ends where the sheet does.
+                const sea = direction.div(direction.length().max(0.2));
+                const { at: m, known } = carry.carried(
+                  p.sub(sea.mul(dry.div(lacy).max(inland).sub(inland))),
+                );
+                // Below the still waterline the sand is always under water, bore or not.
+                const under = covered.max(smoothstep(-0.004, 0, h).oneMinus());
+                const fresh = m.r.mul(under).max(running);
+                const d = mix(
+                  running,
+                  fresh.add(m.g.mul(fresh.oneMinus()).mul(under.max(wetted))),
+                  known,
+                ).toVar();
+                If(d.greaterThan(0.01), () => {
+                  // The offset is in real metres. Read at the stretched point it would squeeze
+                  // the lace.
+                  const offset = carry.carried(p).at.ba;
+                  const lit = carry.lace(p.sub(offset), dx, dy, d, sunDir);
+                  torn.assign(vec2(lit.x.mul(smoothstep(-0.02, 0, h)), lit.y));
+                });
+              });
+              color = mix(
+                color,
+                carry.light(light, sun, sunDir, visibility).mul(torn.y),
+                torn.x.mul(carry.rect.w),
+              );
+              shown.assign(shown.mul(carry.rect.w.oneMinus()));
+              color = mix(color, light.mul(0.94), shown.mul(0.79).mul(bands.strength));
             }
             result.assign(vec4(mix(input.rgb, color, fade), input.a));
           });

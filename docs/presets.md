@@ -23,14 +23,14 @@ Each call replaces the active transition. A name supplies a full look. A partial
 
 ## Quality
 
-| Tier | Suggested scale | Mirror width | Wake side | Samples/m | Shader | Depth foam | Extra mirror detail |
-|---|---:|---:|---:|---:|---|---|---|
-| low | 0.62 | 384 | 128 | 1 | low | off | off |
-| medium | 0.94 | 640 | 256 | 1 | full | off | off |
-| high | 1.25 | 1280 | 384 | 2 | full | on | off |
-| ultra | 1.25 | 1280 | 384 | 2 | full | on | on |
+| Tier | Suggested scale | Mirror width | Wake side | Samples/m | Shader | Depth foam | Foam map | Extra mirror detail |
+|---|---:|---:|---:|---:|---|---|---:|---|
+| low | 0.62 | 384 | 128 | 1 | low | off | off | off |
+| medium | 0.94 | 640 | 256 | 1 | full | off | 256 | off |
+| high | 1.25 | 1280 | 384 | 2 | full | on | 384 | off |
+| ultra | 1.25 | 1280 | 384 | 2 | full | on | 384 | on |
 
-Medium is the default. Low caps run-up at 0.6 m. The host owns canvas resolution. Apply `tiers[tier].scale` to the renderer and resize any offscreen targets. Then call `await water.setQuality(tier)`. A partial override, for example `{ mirror: 512 }`, keeps the other current settings. Explicit reflection scale overrides the tier width.
+Medium is the default. Low caps run-up at 0.6 m. The host owns canvas resolution. Apply `tiers[tier].scale` to the renderer and resize any offscreen targets. Then call `await water.setQuality(tier)`. A partial override, for example `{ mirror: 512 }`, keeps the other current settings. Explicit reflection scale overrides the tier width. The foam map is the number of texels across the [carried foam](shore.md#foam-the-water-carries), 0 or an even number from 64 to 1024.
 
 The old shore stays visible during a density change. A fixed source resolution or supplied SDF keeps its grid. High and Ultra need a perspective camera and a render target with a stencil buffer for depth foam. Ultra's extra layer requires `reflection.detailLayer`. See [the render loop](../examples/stage.ts) and [measurements](demo-performance.md).
 
