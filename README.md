@@ -29,7 +29,7 @@
 </p>
 
 <p align="center"><sub>Cozywater is developed by <b>Ohad Barzilay (Civax)</b>.<br>
-	Developed as part of <b>CozyRaft</b> game, which is built using the <b>PlayDreams</b> harness.</sub></p>
+	Developed as part of <b>CozyRaft</b> game, which is built using the <a href="https://github.com/LeanEntropy/playdreams-harness"><b>PlayDreams harness</b></a>.</sub></p>
 
 ## 🎬 Watch the film
 
