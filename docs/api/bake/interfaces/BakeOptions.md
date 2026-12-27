@@ -10,7 +10,7 @@
 
 ### density?
 
-> `optional` **density?**: `2` \| `1`
+> `optional` **density?**: `1` \| `2`
 
 Samples per metre. Explicit resolution on terrain sources uses metres per sample.
 

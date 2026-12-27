@@ -45,7 +45,7 @@
 
 ### update()
 
-> **update**(`x`, `z`, `yaw`, `t`): `void`
+> **update**(`x`, `z`, `yaw`, `t`, `dt?`): `void`
 
 #### Parameters
 
@@ -55,6 +55,7 @@
 | `z` | `number` |
 | `yaw` | `number` |
 | `t` | `number` |
+| `dt?` | `number` |
 
 #### Returns
 

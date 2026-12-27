@@ -66,7 +66,7 @@ floating height, so a beached object never accumulates infinite tilt.
 
 ### update()
 
-> **update**(`position`, `yaw`): `void`
+> **update**(`position`, `yaw`, `dt?`): `void`
 
 #### Parameters
 
@@ -74,6 +74,7 @@ floating height, so a beached object never accumulates infinite tilt.
 | ------ | ------ |
 | `position` | `Point` |
 | `yaw` | `number` |
+| `dt?` | `number` |
 
 #### Returns
 

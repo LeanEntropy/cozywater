@@ -33,9 +33,10 @@ await water.ready;
 const floater = new Floater(water, { radius: 0.5, tilt: 1, ease: 0.22 });
 let previous = performance.now();
 renderer.setAnimationLoop((now) => {
-  water.update(Math.max(0, (now - previous) / 1000));
+  const dt = Math.max(0, (now - previous) / 1000);
   previous = now;
-  floater.update({ x: 0, z: 0 }, 0);
+  water.update(dt);
+  floater.update({ x: 0, z: 0 }, 0, dt);
   renderer.render(scene, camera);
 });
 ```

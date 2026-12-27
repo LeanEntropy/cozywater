@@ -141,8 +141,13 @@ Make something float:
 ```js
 import { Floater } from "cozywater";
 
-const float = new Floater(water, { points: "quad", radius: 0.5, tilt: 1 });
+const float = new Floater(water, { points: "quad", radius: 0.5, tilt: 1, ease: 0.22 });
 water.addWakeSource({ object: boat, footprint: "box", radius: 0.5, halfLength: 1 });
+
+// in the animation loop, before water.update(dt)
+float.update(boat.position, boat.rotation.y, dt);
+boat.position.y = float.y;
+boat.rotation.set(float.pitch, boat.rotation.y, float.roll, "YXZ");
 ```
 
 Add interactive ripples around the player (0.3.0)
