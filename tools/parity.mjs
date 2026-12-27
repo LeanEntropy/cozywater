@@ -2,14 +2,21 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { chromium } from "playwright";
 import { build, preview } from "vite";
+import { measureSeams, saver } from "./seams.mjs";
+import { photographSeams } from "./seamViews.mjs";
 
 const ci = process.argv.includes("--ci");
+const out = process.argv.find((arg) => arg.startsWith("--out="))?.slice(6);
+const root = resolve("packages/water/test/parity");
+const input = (name) => resolve(root, name);
 const config = {
-  root: resolve("packages/water/test/parity"),
+  root,
   configFile: false,
   envDir: false,
   publicDir: false,
   logLevel: "error",
+  build: { rolldownOptions: { input: ["index.html", "visible.html"].map(input) } },
+  plugins: out ? [saver(resolve(out))] : [],
   preview: { host: "127.0.0.1", port: 0 },
 };
 await build(config);
@@ -83,6 +90,13 @@ try {
       if (metres !== 1.5) assert.equal(weight, metres < 1.5 ? 255 : 0);
     }
   }
+  const seams = {
+    backends: process.argv.includes("--webgpu") ? ["webgl2", "webgpu"] : ["webgl2"],
+    out: out && resolve(out),
+    gpu: requireGpu?.slice(6),
+  };
+  if (process.argv.includes("--seams")) await measureSeams(page, seams);
+  if (process.argv.includes("--visible")) await photographSeams(page, url, seams);
   assert.deepEqual(issues, []);
   assert.equal(data.count, 4096);
   for (const [i, tolerance] of [0.0001, 0.005, 0.0001, 0.001].entries()) {
