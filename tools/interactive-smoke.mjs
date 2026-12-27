@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
+import { checkGpu, expectedGpu } from "../examples/hardware.ts";
 
 // Local hardware test. Serve only the built package and Three modules through
 // Playwright routing. No development server or external network is needed.
+const expected = expectedGpu(process.argv);
 const out = resolve(process.argv[2] ?? "examples/dist/interactive-test");
 mkdirSync(out, { recursive: true });
 const profile = mkdtempSync(join(out, "chrome-"));
@@ -58,8 +60,8 @@ try {
     return gl.getParameter(gl.getExtension("WEBGL_debug_renderer_info").UNMASKED_RENDERER_WEBGL);
   });
   console.log(gpu);
-  assert.match(gpu, /NVIDIA.*T1200/i);
-  const report = await page.evaluate(async ([compute, readback]) => {
+  checkGpu(gpu, expected);
+  const report = await page.evaluate(async ([compute, readback, gpu]) => {
     const T = await import("three");
     const { Water, Floater } = await import(compute ? "/webgpu.js" : "/index.js");
     const renderer = compute
@@ -70,7 +72,8 @@ try {
       await renderer.init();
       const device = renderer.backend.device;
       adapter = device?.adapterInfo.vendor;
-      if (adapter !== "nvidia") throw Error("Unexpected WebGPU adapter " + adapter);
+      if (!adapter || !gpu.toLowerCase().includes(adapter.toLowerCase()))
+        throw Error("Unexpected WebGPU adapter " + adapter);
       device.addEventListener("uncapturederror", (e) => console.error(e.error.message));
     }
     renderer.setSize(960, 540);
@@ -319,7 +322,7 @@ try {
       settled,
       n,
     };
-  }, [process.argv.includes("--webgpu"), !process.argv.includes("--analytic-buoyancy")]);
+  }, [process.argv.includes("--webgpu"), !process.argv.includes("--analytic-buoyancy"), gpu]);
   const { baseline, frames, ...metrics } = report;
   for (const [i, data] of [baseline, ...frames].entries())
     writeFileSync(

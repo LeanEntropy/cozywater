@@ -3,6 +3,7 @@ import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { chromium } from "playwright";
 import { preview } from "vite";
+import { checkGpu, checkVendor, expectedGpu } from "../examples/hardware.ts";
 import { compareDemos, demos } from "./compare-demos.mjs";
 import { coldProbe, gpuPasses, gpuStartup, measure, waterPasses } from "./waterbench.mjs";
 
@@ -10,6 +11,9 @@ const webgpu = process.argv.includes("--webgpu");
 const measuring = process.argv.includes("--measure");
 const ci = process.argv.includes("--ci");
 assert(!(ci && measuring), "Benchmarks require windowed Chrome");
+const expected = expectedGpu(process.argv);
+assert(!(ci && expected), "CI does not check the adapter. Use --gpu in windowed Chrome");
+const hardware = `&hardware${expected ? `&gpu=${encodeURIComponent(expected)}` : ""}`;
 
 const out = process.argv.find((a) => a.startsWith("--out="))?.slice(6);
 const server = await preview({
@@ -80,6 +84,7 @@ try {
       tier,
       out,
       process.argv.includes("--rain"),
+      expected,
     );
     assert.deepEqual(issues, []);
   } else await smoke(page, issues);
@@ -92,7 +97,7 @@ async function smoke(page, issues) {
   if (measuring) await page.addInitScript(webgpu ? gpuStartup : coldProbe);
   for (const name of demos) {
     await page.goto(
-      `${server.resolvedUrls.local[0] + name}/?probe&tier=${tier}${webgpu ? "&renderer=webgpu" : ""}${ci ? "" : "&hardware"}`,
+      `${server.resolvedUrls.local[0] + name}/?probe&tier=${tier}${webgpu ? "&renderer=webgpu" : ""}${ci ? "" : hardware}`,
     );
     await page.waitForFunction(() => window.demo?.water.debugState().time > 0.45);
     const state = await page.evaluate(() => ({
@@ -103,7 +108,8 @@ async function smoke(page, issues) {
     }));
     assert(state.sources.length > 0);
     if (!ci) {
-      assert.match(state.gpu, /NVIDIA.*T1200/i);
+      console.log(name, state.gpu);
+      checkGpu(state.gpu, expected);
       assert.deepEqual(state.outer, [1920, 1080]);
       if (out)
         await page.screenshot({
@@ -111,9 +117,9 @@ async function smoke(page, issues) {
         });
       if (measuring) {
         if (webgpu) {
-          assert.match(
+          checkVendor(
             await page.evaluate(() => window.demo.renderer.backend.device.adapterInfo.vendor),
-            /nvidia/i,
+            state.gpu,
           );
           await page.waitForFunction(() => window.cold);
         }
@@ -152,7 +158,7 @@ async function smoke(page, issues) {
         );
         console.log(name, "WebGPU skipped, runner has no adapter. WebGL2 fallback visible.");
       } else {
-        if (!ci) assert.match(device.vendor, /nvidia/i);
+        if (!ci) checkVendor(device.vendor, state.gpu);
         assert(device.draws > 0);
         console.log(name, "WebGPU", device);
         for (const [label, width, fieldSize] of [
@@ -264,13 +270,13 @@ async function smoke(page, issues) {
     // Keep the real hardware WebGL context for the fallback.
     await page.addInitScript(() => Object.defineProperty(navigator, "gpu", { value: undefined }));
     for (const name of demos) {
-      await page.goto(`${server.resolvedUrls.local[0] + name}/?probe&hardware&renderer=webgpu`);
+      await page.goto(`${server.resolvedUrls.local[0] + name}/?probe${hardware}&renderer=webgpu`);
       await page.waitForFunction(() => window.demo?.water.debugState().time > 0.1);
       const state = await page.evaluate(() => ({
         gpu: window.demo.gpu,
         gl: window.demo.renderer.isWebGLRenderer,
       }));
-      assert.match(state.gpu, /NVIDIA.*T1200/i);
+      checkGpu(state.gpu, expected);
       assert(state.gl);
       assert(await page.getByText("WebGPU unavailable. Using WebGL2.").isVisible());
       assert.deepEqual(issues, []);
