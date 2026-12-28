@@ -46,7 +46,7 @@ For a uniform current set `flowSpeed` and `flowDirDeg` (0 points along +X, 90 al
 
 ## Buoyancy and wakes
 
-[Floater](api/index/classes/Floater.md) probes four points around a centre. Pass a surface with `heightAt(x, z)` and options including the probe radius. Call `update({ x, z }, yaw)` in radians and read `y`, `pitch` and `roll`. The host owns horizontal motion. Dry probes fall back to the centre or previous height.
+[Floater](api/index/classes/Floater.md) probes four points around a centre. Pass a surface with `heightAt(x, z)` and options including the probe radius. Call `update({ x, z }, yaw, dt)` with `yaw` in radians and `dt` in seconds, then read `y`, `pitch` and `roll`. With `dt`, `ease` is the fraction covered per 1/60 s, so the motion no longer depends on the frame rate. A `dt` of 0 changes nothing, and a negative or non-finite `dt` throws. Without `dt`, `ease` applies once per call. The host owns horizontal motion. Dry probes fall back to the centre or previous height.
 
 The wake field is a local texture around the camera or a tracked hull. A source can follow a three.js object or supply a world-space pose. Explicit velocities avoid spikes when a drifting object wraps upstream.
 

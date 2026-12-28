@@ -30,10 +30,10 @@ export class Floater {
   get roll() {
     return this.quad.roll;
   }
-  update(position: Point, yaw: number) {
+  update(position: Point, yaw: number, dt?: number) {
     const { x, z } = position;
     const centre = this.surface.heightAt(x, z);
     this.fallback = Number.isFinite(centre) ? centre : this.y;
-    this.quad.update(x, z, yaw, 0);
+    this.quad.update(x, z, yaw, 0, dt);
   }
 }

@@ -58,7 +58,7 @@ renderer.setAnimationLoop(now => {
   last = now;
   t += dt;
   const x = 2 * Math.sin(t), z = Math.cos(t);
-  float.update({ x, z }, 0);
+  float.update({ x, z }, 0, dt);
   box.position.set(x, float.y, z);
   box.rotation.set(float.pitch, 0, float.roll, "YXZ");
   water.update(dt);
