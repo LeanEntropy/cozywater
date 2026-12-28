@@ -198,6 +198,7 @@ export function shoreline(sim: Simulation, contacts: ReturnType<typeof createCon
     opaqueGap: Scalar,
     clearance: Scalar,
     wake: Scalar,
+    spill?: Scalar,
   ) {
     if (sim.host.shore?.foam === false) return { alpha: float(0), shore: float(0) };
     const uv = p.sub(origin).div(64);
@@ -238,10 +239,12 @@ export function shoreline(sim: Simulation, contacts: ReturnType<typeof createCon
     const bubbles = a.b.max(fine.b.mul(0.78).mul(full));
     const fm = mix(a.rg, fine.gr, full.mul(0.4));
     // Whitewater on the breaking crests: caused by the waves, not the waterline foam setting.
-    const surge = crest
+    const breaking = crest
       .mul(1.3)
       .mul(lit)
       .mul(smoothstep(24, 85, eye).oneMinus());
+    // The crest that leaves a wall breaks along its top while it is steep.
+    const surge = spill ? breaking.max(spill) : breaking;
     const strength = ring
       .add(wake)
       .add(band.mul(foamStrength).add(riffle).add(surge).mul(0.8))

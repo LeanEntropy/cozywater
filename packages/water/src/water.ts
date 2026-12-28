@@ -64,6 +64,7 @@ export class Water extends WaterRenderer implements WaterBackend {
   private readonly layers: BodyLayers;
   private readonly sources: SceneSources;
   private mapVersion = 0;
+  private wallVersion = 0;
   private activeDensity: number;
   private shoreWhite = 0;
   private environment: Partial<WaterEnv>;
@@ -81,6 +82,7 @@ export class Water extends WaterRenderer implements WaterBackend {
       bounds,
       queries,
       sources,
+      walls: simulation.walls,
       shore: createShore(bounds),
       map: simulation.load(),
       ...(host.fogChunk !== undefined ? { fogChunk: host.fogChunk } : {}),
@@ -281,6 +283,15 @@ export class Water extends WaterRenderer implements WaterBackend {
     camera.updateWorldMatrix(true, false);
     const { x, z } = camera.position;
     for (const lamp of this.lamps) lamp.update();
+    const { walls } = this.simulation;
+    if (this.wallVersion !== walls.version) {
+      this.wallVersion = walls.version;
+      this.mesh.material.setWalls(walls);
+    }
+    if (walls.size) {
+      const { time, wind, cycles } = this.simulation;
+      this.mesh.material.setWallWaves(walls, time, wind.dirDeg, cycles);
+    }
     this.updateSurface();
     this.carryFoam(dt);
     super.setLighting({ ...sceneLighting(scene), ...this.environment }, this.shoreWhite);

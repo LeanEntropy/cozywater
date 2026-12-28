@@ -232,6 +232,8 @@ function parity() {
 Object.assign(window, { parity });
 
 Object.assign(window, {
+  walls: async () => (await import("./walls.js")).walls(),
+  wallsGPU: async () => (await import("./wallsGPU.js")).wallsGPU(),
   shore: async () => (await import("./shore.js")).shore(),
   foam: async () => (await import("./foam.js")).foam(),
   wakes: async () => (await import("./wakes.js")).wakes(),

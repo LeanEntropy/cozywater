@@ -41,6 +41,16 @@ export interface WaterBody {
    * (absent: none). The base water of `Water` reads the shore map and the same function as
    * both shaders (core/surf.ts). */
   surfAt?(x: number, z: number, depth: number, t: number): number;
+  /** height (m) that solid walls add by lapping, by sending wind waves and swell of the given amplitudes
+   * back and by sheltering the water behind them (absent: none, core/walls.ts). */
+  wallAt?(
+    x: number,
+    z: number,
+    depth: number,
+    windAmp: number,
+    swellAmp: number,
+    t: number,
+  ): number;
 }
 
 export interface WaterSample {
@@ -94,21 +104,16 @@ export function waterAt(
   const [fx, fz] = b.flowAt(x, z);
   const s = b.flowSpeed();
   const wind = b.windWaves?.();
+  const swell = b.swellAmp() * swellFade(depth, ...(b.swellFade?.() ?? [1.5, 8]));
+  const windAmp = wind ? wind.amp * windShelter(depth, wind.shelter) : 0;
   return {
     body: b.id,
     height:
       b.level +
-      swellHeight(
-        x,
-        z,
-        t,
-        b.swellAmp() * swellFade(depth, ...(b.swellFade?.() ?? [1.5, 8])),
-        b.swellWaves?.(),
-      ) +
-      (wind
-        ? windWaveHeight(x, z, t, wind.amp * windShelter(depth, wind.shelter), wind.dirDeg)
-        : 0) +
-      (b.surfAt?.(x, z, depth, t) ?? 0),
+      swellHeight(x, z, t, swell, b.swellWaves?.()) +
+      (wind ? windWaveHeight(x, z, t, windAmp, wind.dirDeg) : 0) +
+      (b.surfAt?.(x, z, depth, t) ?? 0) +
+      (b.wallAt?.(x, z, depth, windAmp, swell, t) ?? 0),
     depth,
     flowX: fx * s,
     flowZ: fz * s,

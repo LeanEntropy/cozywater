@@ -283,3 +283,9 @@
 ### sources
 
 > **sources**: [`WakeSources`](../classes/WakeSources.md)
+
+***
+
+### walls?
+
+> `optional` **walls?**: `WallSet`

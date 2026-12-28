@@ -12,6 +12,20 @@ Wind also raises real waves. A fan of six sines from 0.8 to 6.2 m long runs with
 
 The mesh must carry the waves. `QualitySettings.grid` sets the segments around the surface grid: 128, 192, 256 and 288 from Low to Ultra, for cells of 0.3 to 0.13 m at the camera that grow with distance. A wave fades from the mesh where it has fewer than five samples per crest, so short waves show near the camera only. Lighting follows the displaced waves at any distance. Height queries do not fade.
 
+### Solid objects
+
+Register a fixed object with vertical sides, such as a block, a pier or a post, as a box or an outline:
+
+```js
+const block = water.addObstacle({ outline: [[-2, -1], [2, -1], [0, 2]], x: 4, z: 1, yaw: 0.3 });
+const pier = water.addObstacle({ x: 0, z: 8, halfWidth: 1, halfLength: 6, reflect: 0.8 });
+block.remove();
+```
+
+Water then laps at the sides, and each rise and fall sends out a ring. The waves that reach the object set its size: none in still water, a faint ripple close to the sides in calm water, and higher rings with foam that travel further in larger waves. The rings keep the pace of the shore waves (`shore.period`). A ring starts with the shape of the outline, turns into a circle as it moves out and fades. Rings of neighbours join. `reflect` from 0 to 1 sets the strength of all of it, with 0.5 as the default. Where the waves have more than about 5 cm of significant amplitude, wind waves and swell also come back off the object, with calmer water behind it.
+
+The rings are real height: `sample`, `heightAt` and `normalAt` include them, so floating objects ride them. An outline has 3 to 64 corners in metres in either order and must not cross itself. It does not move after registration. The host draws the object. A circle such as `{ x, z, radius: 0.2, reflect: 0.5 }` laps and sends out rings as well, and keeps its contact foam. It sends no wind waves or swell back, and without `reflect` it gets no rings. See [the block example](../examples/walls/main.ts), where `?waves=0` to `1` sets the size of the waves.
+
 ## The water map and CPU samples
 
 Work in metres on the XZ plane with Y up. `bounds: { size: 128 }` centres a square at the origin. For an offset rectangle use `{ x0, z0, sizeX, sizeZ }`. The map stores depth up to 8 m in red, normalized flow components in green and blue, and sun visibility in alpha. The separate [shore field](shore.md) drives the breaking waves.

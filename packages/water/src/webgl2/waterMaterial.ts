@@ -37,11 +37,14 @@ import {
   type WaterLook,
   type Wave,
 } from "../core/params.js";
+import { WALL_GLOW, type Wall, wallUniforms, wallWaveUniforms } from "../core/walls.js";
 import { makeFoamTexture, makeRippleTexture } from "./textures.js";
 
 // Keep shader constants after texture initialization for deterministic host bundles.
 
+import { LAP_FOAM_GLSL } from "../shaders/lapping.glsl.js";
 import { MAP_SAMPLE_GLSL, SWELL_GLSL, WIND_WAVES_GLSL } from "../shaders/surface.glsl.js";
+import { WALLS_GLSL } from "../shaders/walls.glsl.js";
 
 const interactive = /* glsl */ `
 #ifdef CW_INTERACTIVE
@@ -75,6 +78,7 @@ varying vec3 vFlowSun;      // flow (unit-scaled) xy, sun visibility z: per vert
 ${MAP_SAMPLE_GLSL}
 ${SWELL_GLSL}
 ${WIND_WAVES_GLSL}
+${WALLS_GLSL}
 #ifdef CW_SURF
 #define CW_CONTROLS 1
 uniform sampler2D tShore;
@@ -105,6 +109,14 @@ void main() {
     p.y += windWaves(p.xz, windAmp, max(uGrid.x, length(position.xz) * uGrid.y), ws);
     n.xz -= ws;
   }
+#ifdef CW_WALLS
+  Lap lap;
+  vec3 lapping;
+  vec4 back = wallWaves(p.xz, depth, windAmp, amp, max(uGrid.x, length(position.xz) * uGrid.y), lap, lapping);
+  back.xyz += lapping;
+  p.y += back.x;
+  n.xz -= back.yz;
+#endif
 #ifdef CW_SURF
   // Travelling surf crests, height-limited by the depth (CPU twin: core/surf.ts surfWave).
   vec2 shoreV=(xz-shoreRect.xy)*shoreRect.zw;
@@ -231,6 +243,10 @@ uniform vec2 uSwellFade;
 #define N_SWELL ${N_SWELL}
 uniform vec4 uWaveA[N_SWELL];
 uniform vec4 uWaveB[N_SWELL];
+${WALLS_GLSL}
+#ifdef CW_WALLS
+${LAP_FOAM_GLSL}
+#endif
 varying vec3 vWorld;
 varying vec4 vRefl;
 varying vec3 vSwellN;
@@ -445,6 +461,19 @@ void main() {
     slope += ws;
   }
 #endif
+#ifdef CW_WALLS
+  Lap lap;
+  vec3 lapping;
+  vec4 returned = wallWaves(vWorld.xz, depth, uWindWaves.z * windShelter(depth),
+    uSwellAmp * smoothstep(uSwellFade.x, uSwellFade.y, depth) * 1.5, fp, lap, lapping);
+#ifdef WK_FRAG_SWELL
+  slope += returned.yz + lapping.yz;
+#endif
+  vec2 lapDetail = lapFine(vWorld.xz, lap, fp);
+  slope += lapDetail;
+  lapping.yz += lapDetail;
+  facingWake += dot(lapping.yz, V.xz * 3.2 - L.xz * 2.0);
+#endif
 #ifdef WK_FRAG_SWELL
   vec3 nSw = swellNormal(vXZ0, uSwellAmp * smoothstep(uSwellFade.x, uSwellFade.y, depth) * 1.5, fp);
 #else
@@ -481,6 +510,11 @@ void main() {
     vec2 ruv = vRefl.xy / vRefl.w;
     vec2 fw = normalize(-V.xz + vec2(1e-5));
     vec2 tilt = n.xz - nS.xz * 0.5;
+#ifdef CW_WALLS
+    // On still water the picture in it breaks up most where a ring passes. Against the wall it
+    // keeps still, or the wall's own mirror image would show beside the wall.
+    tilt -= lapping.yz * mix(-1.0, 1.5, smoothstep(0.1, 1.1, lap.d));
+#endif
     float tSide = dot(tilt, vec2(-fw.y, fw.x));
     float tView = dot(tilt, fw);
     vec2 bend = vec2(tSide * (0.25 + 0.75 * V.y), tView) * uDistort * 0.42;
@@ -594,6 +628,10 @@ void main() {
     water=mix(water,foot,join*.89);
 #endif
   }
+#ifdef CW_WALLS
+  // Light comes through the thin crest of a wave returning off a wall.
+  water += uShallow * uBodyLight * ${WALL_GLOW} * min(1.0, returned.w * 1.5);
+#endif
   float shore = smoothstep(0.0, 0.15, depth);
   // wake: a faint lift by day, the sea-glow at night
   vec3 glow = vec3(0.0);
@@ -669,6 +707,14 @@ void main() {
 #ifdef CW_CONTROLS
   surge*=cwFoam.x;
 #endif
+#ifdef CW_WALLS
+  // The crest that leaves a wall breaks along its top while it is steep.
+  float spill=smoothstep(.06,.55,returned.w)*(1.-smoothstep(40.,85.,dist));
+#ifdef CW_CONTROLS
+  spill*=cwFoam.z;
+#endif
+  surge=max(surge,spill);
+#endif
   float foamNeed = (shoreBand * uShoreFoam + riffle + wakeF + surge) * foamFar;
   // cozywater:foam
   if (foamNeed > 0.004) {
@@ -703,6 +749,21 @@ void main() {
     water = mix(water, foamCol * max(a, foamK), foamK);
     a = max(a, foamK * smoothstep(0.0, 0.03, depth));
   }
+#ifdef CW_WALLS
+  vec3 laps = lapFoam(vWorld.xz, lap, fp);
+#ifdef CW_CONTROLS
+  laps.xy *= cwFoam.z;
+#endif
+  water *= 1.0 - 0.36 * laps.z;
+  // A crest gathers light on the side that faces the sun and a trough spreads it.
+  float lapFocus = lapping.x * 9.0 - dot(lapping.yz, normalize(L.xz + vec2(1e-5))) * 2.4;
+  water *= 1.0 + lapFocus / (1.0 + abs(lapFocus) * 1.65);
+  // Foam in still water takes the brightness of the light but keeps the cool tint of the water.
+  float lapLight = dot(uBodyLight * 0.95 + uSunColor * max(L.y, 0.0) * 0.22 * sunVis,
+    vec3(0.2126, 0.7152, 0.0722));
+  water = mix(water, lapLight * mix(uShallow, vec3(0.8, 1.0, 1.0), 0.65), 0.85 * laps.x);
+  water = mix(water, lapLight * vec3(0.93, 1.0, 1.0), laps.y);
+#endif
   // Where the sheet thins over the sand only the foam itself stays opaque.
   float film=1.;
 #ifdef CW_SAND
@@ -782,6 +843,16 @@ vec3 airLight(vec3 fog,vec3 viewDir,vec3 lightDir){return fog;}`,
         uWaveA: { value: sw.a },
         uWaveB: { value: sw.b },
         uWindWaves: { value: new THREE.Vector4(1, 0, 0, 0) },
+        uWallOn: { value: 1 },
+        uWallBeat: { value: 0 },
+        uWalls: { value: [] },
+        uWallSpan: { value: [] },
+        uWallEdges: { value: [] },
+        uWallWaves: { value: [] },
+        uWallPhase: { value: [] },
+        uWallFlanks: { value: [] },
+        uWallLaps: { value: [] },
+        uWallOvals: { value: [] },
         uGrid: { value: new THREE.Vector2(0.2, 0.0327) },
         uReflMatrix: { value: new THREE.Matrix4() },
         tMap: { value: null },
@@ -898,6 +969,29 @@ vec3 airLight(vec3 fog,vec3 viewDir,vec3 lightDir){return fog;}`,
   setWindWaves(amp: number, dirDeg: number, shelter: number): void {
     const r = THREE.MathUtils.degToRad(dirDeg);
     this.u<THREE.Vector4>("uWindWaves").value.set(Math.cos(r), Math.sin(r), amp, shelter);
+  }
+  /** the walls that send waves back; a recompile when their number or that of their sides changes. */
+  setWalls(walls: Iterable<Wall>): void {
+    const { spans, edges, ovals } = wallUniforms(walls);
+    this.u<THREE.Vector2[]>("uWallSpan").value = spans;
+    this.u<THREE.Vector4[]>("uWallOvals").value = ovals;
+    this.u<THREE.Vector4[]>("uWallEdges").value = edges;
+    const { CW_WALLS, CW_WALL_EDGES, ...defines } = this.defines;
+    if ((CW_WALLS ?? 0) === spans.length && (CW_WALL_EDGES ?? 0) === edges.length) return;
+    if (spans.length)
+      Object.assign(defines, { CW_WALLS: spans.length, CW_WALL_EDGES: edges.length });
+    this.defines = defines;
+    this.needsUpdate = true;
+  }
+  /** the waves of the frame that meet the walls. */
+  setWallWaves(walls: Iterable<Wall>, t: number, dirDeg: number, cycles: number): void {
+    this.u<number>("uWallBeat").value = cycles;
+    const { circles, laps, waves, phases, flanks } = wallWaveUniforms(walls, t, dirDeg);
+    this.u<THREE.Vector4[]>("uWalls").value = circles;
+    this.u<THREE.Vector4[]>("uWallLaps").value = laps;
+    this.u<THREE.Vector4[]>("uWallWaves").value = waves;
+    this.u<THREE.Vector2[]>("uWallPhase").value = phases;
+    this.u<THREE.Vector4[]>("uWallFlanks").value = flanks;
   }
   /** the surface grid's spacing (grid.ts surfaceGrid stores it on the geometry). */
   setGrid(geometry: THREE.BufferGeometry): void {

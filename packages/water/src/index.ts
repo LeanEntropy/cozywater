@@ -1,6 +1,7 @@
 export type { ShoreSource } from "./bake/index.js";
 export { Floater } from "./buoyancy.js";
 export { Floater as QuadFloater, type FloatOptions } from "./core/floater.js";
+export type { AddObstacle, WallObstacle } from "./core/outline.js";
 export {
   DEFAULT_LOOK,
   deriveCalm,

@@ -48,7 +48,12 @@ try {
   await page.goto(url.href);
   const data = await page.evaluate(() => window.parity());
   console.log(data);
+  const walls = await page.evaluate(() => window.walls());
+  console.log("Walls", walls);
   if (process.argv.includes("--webgpu")) {
+    const native = await page.evaluate(() => window.wallsGPU());
+    console.log("WebGPU walls", native);
+    walls.push(...native);
     const wakes = await page.evaluate(() => window.wakes());
     console.log("WebGPU wake field", wakes);
     for (const { name, peak, max, mean } of wakes) {
@@ -84,6 +89,12 @@ try {
     }
   }
   assert.deepEqual(issues, []);
+  // Water at solid walls, blocks excluded: height within 0.1 mm. The lapping's slope leaves out how
+  // strength changes between two objects, the waves' return how its envelope does.
+  for (const { name, height, slope, peak } of walls) {
+    assert(peak > (name === "calm lapping" ? 0.01 : 0.1) && height <= 0.0001, "CPU / GLSL mismatch in wall height: " + name);
+    if (name !== "return") assert(slope <= 0.08, "CPU / GLSL mismatch in lapping slope");
+  }
   assert.equal(data.count, 4096);
   for (const [i, tolerance] of [0.0001, 0.005, 0.0001, 0.001].entries()) {
     assert(

@@ -2,7 +2,8 @@ import * as T from "three";
 import DistanceWorker from "../bake/distance.worker?worker&inline";
 import { type BakeOptions, loadWaterMaps } from "../bake/index.js";
 import type { WaterEnv } from "../webgl2/waterMaterial.js";
-
+import { WallSet } from "./outline.js";
+import { SWELL, windShelter } from "./params.js";
 import {
   blendPreset,
   type Preset,
@@ -15,8 +16,9 @@ import {
   type Tier,
 } from "./presets.js";
 import { WaterQueries } from "./queries.js";
-import { SURF_HEIGHT, type SurfShape, surfWave } from "./surf.js";
-import type { WaterBody } from "./waterAt.js";
+import { SURF_BREAK, SURF_HEIGHT, type SurfShape, surfWave } from "./surf.js";
+import { type Wall, wallHeight } from "./walls.js";
+import { swellFade, type WaterBody } from "./waterAt.js";
 import type { MapRect } from "./waterMap.js";
 export interface ShoreOptions extends Omit<BakeOptions, "level" | "density"> {
   waveBands?: false | { period?: number; reach?: number; crowding?: number; amplitude?: number };
@@ -99,11 +101,16 @@ function bakeOptions(host: HostOptions, q: QualitySettings): BakeOptions {
   return options;
 }
 
+/** Significant amplitude (m) of the swell at full strength. */
+const SWELL_SIZE = Math.sqrt(2 * SWELL.reduce((sum, { amp }) => sum + amp * amp, 0));
+
 export class Simulation {
   readonly look: Preset;
   readonly settings: QualitySettings;
   readonly queries: WaterQueries;
   readonly bounds: MapRect;
+  /** Solid walls that send waves back. */
+  readonly walls = new WallSet();
   time = 0;
   /** Surf cycles, integrated at the forcing frequency (core/surf.ts). */
   cycles = 0;
@@ -128,6 +135,8 @@ export class Simulation {
       swellFade: () => [look.swellDepth * 0.1875, look.swellDepth],
       windWaves: () => this.wind,
       surfAt: (x, z, depth, t) => this.surfAt(x, z, depth, t),
+      wallAt: (x, z, depth, amp, swell, t) =>
+        wallHeight(this.walls, x, z, depth, t, this.windAt(amp), swell, this.surfShape(t).cycles),
     });
     if (!mappedFlow(shore))
       queries.direction = () => {
@@ -178,7 +187,35 @@ export class Simulation {
     this.surfFrame = (SURF_HEIGHT * this.look.shore.amplitude * forcing.strength) / 0.35;
     this.queries.time = this.time;
     Object.assign(this.wind, presetWindWaves(this.look, this.time));
+    this.walls.meet((wall) => this.waveSize(wall), dt);
     return true;
+  }
+  private readonly beds = new WeakMap<Wall, { depth: number; sd: number }>();
+  /** Size (significant amplitude, m) of the wind waves, swell and surf that reach a wall, in the
+   * deepest water beside it. */
+  private waveSize(wall: Wall) {
+    let bed = this.beds.get(wall);
+    if (!bed) {
+      bed = { depth: 0, sd: 0 };
+      for (let i = 0; i < 8; i++) {
+        const angle = (i * Math.PI) / 4;
+        const x = wall.x + (wall.radius + 0.5) * Math.cos(angle);
+        const z = wall.z + (wall.radius + 0.5) * Math.sin(angle);
+        const depth = this.queries.depthAt(x, z);
+        if (depth > bed.depth) bed = { depth, sd: this.queries.shoreDistanceAt(x, z) };
+      }
+      this.beds.set(wall, bed);
+    }
+    const { depth, sd } = bed;
+    const { look, wind } = this;
+    const swell =
+      presetWaves(look, this.time).swell *
+      look.swell *
+      SWELL_SIZE *
+      swellFade(depth, look.swellDepth * 0.1875, look.swellDepth);
+    const shoal = 1 - T.MathUtils.smoothstep(sd, 0, look.shore.reach);
+    const surf = Math.min(this.surfFrame * shoal, SURF_BREAK * depth) / 2;
+    return Math.hypot(wind.amp * windShelter(depth, wind.shelter), swell, surf);
   }
   /** The surf shape both renderers and the height query share at a time near the current. */
   surfShape(t = this.time): SurfShape {
@@ -191,6 +228,9 @@ export class Simulation {
       variation: s.variation,
       crowding: s.crowding,
     };
+  }
+  private windAt(amp: number) {
+    return { amp, dirDeg: this.wind.dirDeg };
   }
   private surfAt(x: number, z: number, depth: number, t: number) {
     const height = this.surfFrame;

@@ -112,6 +112,8 @@ export class BodyLayers {
         uSwellAmp: { value: 0 },
         uSwellFade: { value: new T.Vector2() },
         uWindWaves: { value: new T.Vector4(1, 0, 0, 0) },
+        // Walls stand in the base water only, like the height query.
+        uWallOn: { value: 0 },
         uFlowSpeed: { value: 0 },
         uFlow: { value: new T.Vector2() },
         uFlowOn: { value: 0 },
