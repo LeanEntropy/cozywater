@@ -13,3 +13,7 @@ Edit the guides in `docs/` and the introduction in `README.md`. Use `docs/demo-p
 ## Local integration
 
 Run `node tools/vendor-to.mjs <prototype>` from the root. This updates the consuming npm project's vendor directory, package manifest and lockfile. See [the adoption guide](docs/adoption.md).
+
+## Releases
+
+Set the version in `packages/water/package.json` and the lockfile, update `CHANGELOG.md`, and merge to `main`. Once CI passes, publish a GitHub release with the tag `v<version>`. The [publish workflow](.github/workflows/publish.yml) checks the tag, builds, tests and publishes to npm. Prereleases are not sent to npm.
