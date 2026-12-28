@@ -1,5 +1,5 @@
 ﻿import * as T from "three";
-import { bank, crate, floating } from "../props";
+import { bank, bowRipples, crate, floating } from "../props";
 import { stage } from "../stage";
 
 // One height function drives both the island mesh and the worker's wet mask.
@@ -53,40 +53,14 @@ const box = crate();
 box.scale.setScalar(0.76);
 // Only a touch of foam at its waterline.
 const place = floating(scene, water, box, 0.5, 0.5, false, 0.09);
-// Bow ripples as the Tarn raft makes them (demos/tarn/vessel.ts), at the size of the crate: two
-// discs at the leading corners pulse with the distance travelled.
-// Ripples run at about 40 cells a second, so this small fine patch makes them slower than the
-// crate. They sweep back from its corners and stay close, as they do on the faster raft.
+bowRipples(water, box, 0.5, 0.8, onTier);
 const SPEED = 0.95; // m/s
-let travel = 0;
-function ripples() {
-  const patch = { size: 8, resolution: 400, follow: () => box.position };
-  if (!water.enableInteractive(patch)) return;
-  for (const side of [-1, 1])
-    water.addDisturber({
-      position: () => {
-        const angle = box.rotation.y + (side * Math.PI) / 4;
-        return {
-          x: box.position.x + 0.5 * Math.sin(angle),
-          z: box.position.z + 0.5 * Math.cos(angle),
-        };
-      },
-      radius: 0.17,
-      get strength() {
-        const phase = 5.7 * travel + 1.3 * side + Math.sin(3.5 * travel + side);
-        return 0.011 + 0.034 * Math.max(0, Math.sin(phase));
-      },
-    });
-}
-ripples();
-onTier.add(ripples);
 let a = 0;
 start((_, dt) => {
   // An oval with rounded ends, at a steady speed.
   const dx = 2.9 * Math.cos(a) + 0.45 * Math.cos(3 * a);
   const dz = -1.35 * Math.sin(a);
   a += (SPEED * dt) / Math.hypot(dx, dz);
-  travel += SPEED * dt;
   place(
     0.7 + 2.9 * Math.sin(a) + 0.15 * Math.sin(3 * a),
     3.95 + 1.35 * Math.cos(a),

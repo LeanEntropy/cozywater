@@ -28,7 +28,7 @@ const water =
     ? new Water({ ...options, renderer })
     : new (await import("cozywater/webgpu")).Water({ ...options, renderer });
 await water.ready;
-const waves = T.MathUtils.clamp(Number(params.get("waves") ?? 0.4), 0, 1);
+const waves = T.MathUtils.clamp(Number(params.get("waves") ?? 0.6), 0, 1);
 water.setPreset({
   wind: waves,
   calmRange: 0,

@@ -36,7 +36,7 @@ controls.minDistance = 8;
 controls.maxPolarAngle = 1.32;
 
 // bank applies the matching wet-sand material to the same heightfield on either renderer.
-const { rock, stones } = await bank(scene, water, island, 240);
+const { rock, stones } = await bank(scene, water, island, 240, undefined, 0.2);
 for (const [x, z, r] of [
   [-5, 0, 1.4],
   [-4.2, 0.8, 0.65],
@@ -127,7 +127,7 @@ for (let i = 0; i < 3; i++)
     0.93 - i * 0.055,
     3.5,
   );
-water.addObstacle({ x: 1, z: 3.5, radius: 0.16 });
+water.addObstacle({ x: 1, z: 3.5, radius: 0.16, reflect: 0.2 });
 const land = stones.mesh();
 land.castShadow = land.receiveShadow = true;
 scene.add(land);

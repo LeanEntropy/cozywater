@@ -60,6 +60,8 @@
 
 **🚣 Motion**
 - **Wakes** behind boats and boxes, with optional [interactive ripples](docs/interactive.md), splashes and bow waves on WebGL2 and WebGPU.
+- **Solid objects answer the waves.** Posts, rocks and blocks send out ripples that start in the object's shape and round out as they spread. Bigger waves make bigger ripples, still water makes none.
+- **Slow floating objects** can make soft bow ripples with the interactive ripple patch. See `bowRipples` in [the example props](examples/props.ts), used by [the floating box](examples/pond-floating-box/main.ts).
 - **Buoyancy:** `Floater` tilts and bobs objects on the same swell the shader draws.
 - **Currents:** height and flow queries on the CPU, so a log drifts with the river you see.
 
@@ -84,12 +86,13 @@ The flagship demos follow a rubber duck from a misty mountain tarn through glass
 | [![Pine Island](docs/media/demo-island.jpg)<br>Pine Island](https://leanentropy.github.io/cozywater/island/) | [![Duckling Cove](docs/media/demo-wade.jpg)<br>Duckling Cove](https://leanentropy.github.io/cozywater/demos/wade/) | [![Hello Water](docs/media/demo-hello-water.jpg)<br>Hello Water](https://leanentropy.github.io/cozywater/hello-water/) |
 |:---:|:---:|:---:|
 | [![The floating box](docs/media/demo-pond-floating-box.jpg)<br>The floating box](https://leanentropy.github.io/cozywater/pond-floating-box/) | [![Island shallows](docs/media/demo-lake-shore-sdf.jpg)<br>Island shallows](https://leanentropy.github.io/cozywater/lake-shore-sdf/) | [![Following the current](docs/media/demo-river.jpg)<br>Following the current](https://leanentropy.github.io/cozywater/river/) |
+| [![Hexa Block](docs/media/demo-walls.jpg)<br>Hexa Block](https://leanentropy.github.io/cozywater/walls/) | | |
 
 ## 📸 Examples
 
 <table>
   <tr>
-    <td width="50%"><a href="examples/pond-floating-box/main.ts"><img src="docs/media/pond.jpg" alt="A wooden crate floating on rippled green water with sun glints"></a><br><b>Floating box.</b> Four buoyancy probes tilt the crate. Its bobbing sends out faint rings and its drift leaves a short trail.</td>
+    <td width="50%"><a href="examples/pond-floating-box/main.ts"><img src="docs/media/pond.jpg" alt="A wooden crate floating on rippled green water with sun glints"></a><br><b>Floating box.</b> Four buoyancy probes tilt the crate. Soft ripples sweep back from its corners as it moves.</td>
     <td width="50%"><a href="examples/lake-shore-sdf/main.ts"><img src="docs/media/shore.jpg" alt="A sandy island in turquoise shallows with posts and a floating crate"></a><br><b>Island shallows.</b> Run-up, foam rings around posts and rocks, and wet sand drying.</td>
   </tr>
   <tr>
@@ -152,6 +155,15 @@ if (water.enableInteractive({ size: 30, follow: () => boat.position })) {
   water.addDisturber({ position: () => boat.position, radius: 0.6, strength: 0.08 });
   water.splash(boat.position, 0.15, 0.4);
 }
+```
+
+Let waves lap at solid objects (`reflect` sets the strength, 0 to 1):
+
+```js
+water.addObstacle({ x: 2, z: 0, radius: 0.3, reflect: 0.5 }); // a round post or rock
+water.addObstacle({ x: -4, z: 1, halfWidth: 1, halfLength: 2, yaw: 0.4, reflect: 0.5 }); // a box
+const block = water.addObstacle({ x: 0, z: -8, outline: [[-3, -2], [3, -2], [0, 3]], reflect: 0.5 });
+block.remove(); // when it leaves the water
 ```
 
 Change the mood:
