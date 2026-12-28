@@ -1,4 +1,4 @@
-import { LAP_EASE, lapOval, lapSea } from "./lapping.js";
+import { LAP_EASE, LAP_LIFE, lapOval, lapSea } from "./lapping.js";
 import type { Wall } from "./walls.js";
 
 interface WallPlace {
@@ -9,6 +9,9 @@ interface WallPlace {
   /** How strongly the waves that reach it lap at it and leave it as rings: 0 none, 1 strongest.
    * Default 0.5. Still water stays still. */
   reflect?: number;
+  /** How long each ring lives and so how far it gets, 0.1 to 1. Default 0.35: a ring fades close to
+   * the object. 1 lets several rings travel out at a time. */
+  ringLife?: number;
 }
 /** A fixed solid object with vertical sides, standing in the water. */
 export type WallObstacle =
@@ -22,6 +25,8 @@ export interface RoundWall {
   radius: number;
   /** Strength of the lapping and its rings, 0 to 1. */
   reflect: number;
+  /** How long each ring lives and so how far it gets, 0.1 to 1. Default 1. */
+  ringLife?: number;
 }
 
 const MAX_POINTS = 64;
@@ -64,11 +69,14 @@ export function makeWall(input: WallObstacle | RoundWall): Wall {
   const yaw = isWall(input) ? (input.yaw ?? 0) : 0;
   if (![x, z, yaw, reflect].every(Number.isFinite) || reflect < 0 || reflect > 1)
     throw Error("Invalid obstacle: reflect must be 0 to 1 and the position finite");
+  const { ringLife: life = isWall(input) ? LAP_LIFE : 1 } = input;
+  if (!(life >= 0.1 && life <= 1)) throw Error("Invalid obstacle: ringLife must be 0.1 to 1");
   if (!isWall(input)) {
     const { radius } = input;
     if (!(radius > 0 && radius < Infinity)) throw Error("Invalid obstacle: radius");
     const oval = { x, z, fx: 0, fz: 0, half: radius };
-    return { points: [], x, z, radius, reflect, oval, sea: lapSea(radius, reflect, true, 0) };
+    const sea = lapSea(radius, reflect, true, 0, life);
+    return { points: [], x, z, radius, reflect, life, oval, sea };
   }
   if ("outline" in input && ("halfWidth" in input || "halfLength" in input))
     throw Error("Invalid obstacle: give an outline or a box, not both");
@@ -115,8 +123,8 @@ export function makeWall(input: WallObstacle | RoundWall): Wall {
   const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
   const cz = (Math.min(...zs) + Math.max(...zs)) / 2;
   const radius = Math.max(...points.map((p) => Math.hypot(p[0] - cx, p[1] - cz)));
-  const sea = lapSea(radius, reflect, false, 0);
-  return { points, x: cx, z: cz, radius, reflect, oval: lapOval(points), sea };
+  const sea = lapSea(radius, reflect, false, 0, life);
+  return { points, x: cx, z: cz, radius, reflect, life, oval: lapOval(points), sea };
 }
 
 /** The walls of one water. Shaders and height queries read the same list. */
@@ -135,7 +143,7 @@ export class WallSet implements Iterable<Wall> {
   meet(size: (wall: Wall) => number, dt: number) {
     for (const wall of this.walls) {
       const { spacing, strength } = wall.sea;
-      const sea = lapSea(wall.radius, wall.reflect, !wall.points.length, size(wall));
+      const sea = lapSea(wall.radius, wall.reflect, !wall.points.length, size(wall), wall.life);
       const most = strength > 0 ? Math.exp(LAP_EASE * dt) : Infinity;
       sea.spacing = Math.min(spacing * most, Math.max(spacing / most, sea.spacing));
       wall.sea = sea;

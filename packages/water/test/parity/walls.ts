@@ -29,7 +29,7 @@ export const cyclesAt = (t: number) => t * CYCLE;
 /** Lets waves of a size reach the walls. */
 export function meetWalls(size: number) {
   for (const wall of parityWalls)
-    wall.sea = lapSea(wall.radius, wall.reflect, !wall.points.length, size);
+    wall.sea = lapSea(wall.radius, wall.reflect, !wall.points.length, size, wall.life);
 }
 
 const inside = (points: readonly (readonly [number, number])[], x: number, z: number) =>

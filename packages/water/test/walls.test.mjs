@@ -21,7 +21,7 @@ const polygon = (n, r) =>
 const ROUGH = 0.3;
 /** Lets waves of a size (significant amplitude, m) reach a wall. */
 const meet = (wall, size) =>
-  Object.assign(wall, { sea: lapSea(wall.radius, wall.reflect, !wall.points.length, size) });
+  Object.assign(wall, { sea: lapSea(wall.radius, wall.reflect, !wall.points.length, size, wall.life) });
 const makeWall = (input) => meet(placeWall(input), ROUGH);
 const still = { amp: 0, dirDeg: 0 };
 const height = (walls, x, z, t, depth = 5) => wallHeight(walls, x, z, depth, t, still, 0, t / 2);
@@ -91,9 +91,19 @@ test("water laps on the sides of a wall, dies out further away and in the dry", 
     return Math.max(...all) - Math.min(...all);
   };
   assert.ok(swing(0.01) > 0.15 && swing(0.01) < 0.4);
-  assert.ok(swing(2.5) > 0.01 && swing(2.5) < swing(0.01) / 3);
+  assert.ok(swing(0.6) > 0.01 && swing(0.6) < swing(0.01));
+  assert.ok(swing(2.5) < 0.001);
   assert.equal(swing(3 - side + lapSpacing(3) * LAP_REACH + 0.5), 0);
   assert.equal(swing(0.01, 0), 0);
+});
+
+test("ringLife sets how far rings go, from the default to the longest", () => {
+  const outline = polygon(6, 3);
+  const range = (input) => makeWall(input).sea.range;
+  assert.equal(range({ outline, ringLife: 1 }), range({ x: 0, z: 0, radius: 3, reflect: 0.5 }));
+  assert.ok(Math.abs(range({ outline }) - 0.35 * range({ outline, ringLife: 1 })) < 1e-9);
+  for (const ringLife of [0, 1.1, NaN])
+    assert.throws(() => makeWall({ outline, ringLife }), /ringLife/);
 });
 
 test("ovals follow the outline's spread, turn with it and fit any starting corner", () => {

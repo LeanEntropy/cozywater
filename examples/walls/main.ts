@@ -5,7 +5,7 @@ import { prepare } from "../stage";
 
 // One plain hexagonal block in open water: part of it under the surface, part of it above.
 // ?waves=0 to 1 sets the size of the waves, 0 for still water. ?wall=0 does not register the block
-// with the water.
+// with the water. ?ringLife=1 gives the long-lived rings of 0.4.1.
 const RADIUS = 3;
 const TOP = 1.1;
 const BOTTOM = -4;
@@ -41,8 +41,24 @@ const outline = Array.from({ length: 6 }, (_, i): [number, number] => {
   const angle = (i * Math.PI) / 3;
   return [RADIUS * Math.cos(angle), RADIUS * Math.sin(angle)];
 });
-if (params.get("wall") !== "0")
-  water.addObstacle({ outline, reflect: Number(params.get("reflect") ?? 0.5) });
+const input = (id: string) => document.getElementById(id) as HTMLInputElement;
+const settings = { ringLife: 0.35, reflect: 0.5 };
+let wall: { remove(): void } | undefined;
+function apply() {
+  for (const key of ["ringLife", "reflect"] as const) {
+    settings[key] = input(key).valueAsNumber;
+    const output = input(key).nextElementSibling;
+    if (output) output.textContent = input(key).value;
+  }
+  // An obstacle keeps its settings, so replace it.
+  wall?.remove();
+  if (params.get("wall") !== "0") wall = water.addObstacle({ outline, ...settings });
+}
+for (const key of ["ringLife", "reflect"] as const) {
+  input(key).value = params.get(key) ?? String(settings[key]);
+  input(key).addEventListener("input", apply);
+}
+apply();
 
 const shape = new T.Shape(outline.map(([x, z]) => new T.Vector2(x, -z)));
 const geometry = new T.ExtrudeGeometry(shape, { depth: TOP - BOTTOM, bevelEnabled: false });

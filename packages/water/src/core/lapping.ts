@@ -17,6 +17,9 @@ import { MathUtils } from "three";
 
 /** How far rings travel, counted in rings: in the smallest waves, and what the largest add. */
 export const LAP_RANGE = [1.6, 3] as const;
+/** Default share of that range for boxes and outlines, whose rings are wider. A ring moves out by one
+ * per cycle and fades with age, so the range is also its lifetime in cycles. */
+export const LAP_LIFE = 0.35;
 const LAP_FAR = LAP_RANGE[0] + LAP_RANGE[1];
 /** Distance in spacings over which the outline gives way to the oval. */
 export const LAP_ROUND = 3.3;
@@ -81,14 +84,14 @@ export interface LapSea {
   back: number;
 }
 /** What waves of a size (significant amplitude, m) make at an object. No waves, no lapping. */
-export function lapSea(radius: number, reflect: number, round: boolean, sea: number): LapSea {
+export function lapSea(radius: number, reflect: number, round: boolean, sea: number, life = 1): LapSea {
   const grow = 1 - Math.exp(-sea / LAP_SEA[0]);
   const wide = 1 - Math.exp(-((sea / LAP_SEA[1]) ** 2));
   const turn = round ? 0 : MathUtils.smoothstep(sea, LAP_TURN[0], LAP_TURN[1]);
   return {
     spacing: LAP_NARROW + (lapSpacing(radius) - LAP_NARROW) * wide,
     strength: reflect * grow * (1 - LAP_TURN[2] * turn),
-    range: LAP_RANGE[0] + LAP_RANGE[1] * wide,
+    range: life * (LAP_RANGE[0] + LAP_RANGE[1] * wide),
     back: reflect * turn,
   };
 }

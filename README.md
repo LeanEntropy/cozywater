@@ -188,7 +188,7 @@ if (water.enableInteractive({ size: 30, follow: () => boat.position })) {
 }
 ```
 
-Let waves lap at solid objects (`reflect` sets the strength, 0 to 1):
+Let waves lap at solid objects (`reflect` sets the strength, 0 to 1, and `ringLife` how long each ripple lives and how far it gets, 0.1 to 1):
 
 ```js
 water.addObstacle({ x: 2, z: 0, radius: 0.3, reflect: 0.5 }); // a round post or rock

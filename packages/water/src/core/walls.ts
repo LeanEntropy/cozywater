@@ -51,6 +51,8 @@ export interface Wall {
   readonly z: number;
   readonly radius: number;
   readonly reflect: number;
+  /** Share of the longest range that rings travel, 0.1 to 1. */
+  readonly life: number;
   /** What its rings turn into further out. */
   readonly oval: LapOval;
   /** What the waves of the moment make at it. */

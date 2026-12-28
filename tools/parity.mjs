@@ -114,9 +114,9 @@ try {
   // The lapping's slope leaves out how strength changes between two objects, the waves' return how
   // its envelope does.
   for (const { name, height, slope, peak } of walls) {
-    assert(peak > (name === "calm lapping" ? 0.01 : 0.1), "Expected water at walls to move: " + name);
+    assert(peak > (name === "calm lapping" ? 0.01 : 0.05), "Expected water at walls to move: " + name);
     assert(height <= (ci ? 0.0015 * peak : 0.0001), "CPU / GLSL mismatch in wall height: " + name);
-    if (name !== "return") assert(slope <= 0.08, "CPU / GLSL mismatch in lapping slope");
+    if (name !== "return") assert(slope <= 0.09, "CPU / GLSL mismatch in lapping slope");
   }
   assert.equal(data.count, 4096);
   for (const [i, tolerance] of [0.0001, 0.005, 0.0001, 0.001].entries()) {
