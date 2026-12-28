@@ -3,7 +3,6 @@ import {
   Fn,
   float,
   If,
-  int,
   Loop,
   mix,
   smoothstep,
@@ -23,6 +22,7 @@ import {
   type WebGPURenderer,
 } from "three/webgpu";
 import { WakeState } from "../core/wakeState.js";
+import { trailNodes } from "./wakeTrail.js";
 
 // One fragment per field texel. RG perturbs the reflection, B gates foam and glow.
 function fieldNodes(state: WakeState) {
@@ -31,15 +31,12 @@ function fieldNodes(state: WakeState) {
   const dirs = uniformArray(u.uSrcDir.value, "vec4" as const);
   const packets = uniformArray(u.packets.value, "vec4" as const);
   const shapes = uniformArray(u.shape.value, "vec3" as const);
-  const path = uniformArray(u.uTrail.value, "vec4" as const);
   const rect = uniform(state.rect),
     pose = uniform(state.pose),
     splash = uniform(state.splash);
-  const bounds = uniform(u.uBounds.value),
-    hull = uniform(u.uTrailHull.value);
   const time = uniform(0),
-    count = uniform(0, "int"),
-    samples = uniform(0, "int");
+    count = uniform(0, "int");
+  const trail = trailNodes(u, src, dirs);
   const footprint = texture(u.footprint.value);
 
   const fragment = Fn(() => {
@@ -154,7 +151,7 @@ function fieldNodes(state: WakeState) {
       });
 
       // Bodies without a path (including rocks in a current) shed a short V.
-      const owner = samples.greaterThanEqual(2).and(i.equal(int(hull.w)));
+      const owner = trail.samples.greaterThanEqual(2).and(i.equal(trail.slot));
       const behind = along.negate().sub(sd.z);
       If(
         raft.not().and(owner.not()).and(speed.greaterThan(0.05)).and(behind.greaterThan(0)),
@@ -198,75 +195,7 @@ function fieldNodes(state: WakeState) {
       );
     });
 
-    // Project onto the nearest segment of the advected history. Interpolate age
-    // and speed there so the wash follows turns even after the hull stops.
-    If(
-      samples
-        .greaterThanEqual(2)
-        .and(p.greaterThanEqual(bounds.xy).all())
-        .and(p.lessThanEqual(bounds.zw).all()),
-      () => {
-        const best = float(1e9).toVar(),
-          delta = vec2(0).toVar();
-        const age = float(0).toVar(),
-          speed = float(0).toVar(),
-          index = float(0).toVar();
-        Loop(samples.sub(1), ({ i }) => {
-          const a = path.element(i),
-            b = path.element(i.add(1));
-          const ab = b.xy.sub(a.xy);
-          const h = p.sub(a.xy).dot(ab).div(ab.dot(ab).max(0.0001)).saturate();
-          const d = p.sub(a.xy.add(ab.mul(h))),
-            dd = d.dot(d);
-          If(dd.lessThan(best), () => {
-            best.assign(dd);
-            delta.assign(d);
-            age.assign(mix(a.z, b.z, h));
-            speed.assign(mix(a.w, b.w, h));
-            index.assign(float(i).add(h));
-          });
-        });
-        const radius = best.sqrt(),
-          normal = delta.div(radius.max(0.001));
-        const v = speed.clamp(0.4, 12),
-          sp = smoothstep(0.25, 3, speed);
-        const stern = age.sub(hull.x.div(v)),
-          bow = age.add(hull.x.div(v));
-        const slot = int(hull.w);
-        const ahead = p.sub(src.element(slot).xy).dot(dirs.element(slot).xy).sub(hull.x);
-        const mask = mix(
-          1,
-          smoothstep(-1, 0.6, ahead).oneMinus(),
-          smoothstep(1, 2.5, index).oneMinus(),
-        );
-        const tail = smoothstep(float(samples).sub(3), float(samples).sub(1.2), index).oneMinus();
-        const gain = mask.mul(tail).mul(hull.z).mul(sp);
-        const width = hull.y.mul(0.8).add(stern.max(0).mul(0.22));
-        const edge = radius.sub(width);
-        const wash = best
-          .negate()
-          .div(width.mul(width).mul(0.55))
-          .exp()
-          .add(edge.mul(edge).mul(-5).exp().mul(0.45))
-          .mul(smoothstep(0, 0.3, stern))
-          .mul(stern.max(0).negate().div(float(12).div(v).min(2.6)).exp());
-        const x = radius.sub(hull.y.mul(0.9).add(v.mul(0.33).mul(bow)));
-        const sig = bow.mul(0.1).add(0.55),
-          xx = x.mul(x).negate();
-        const arms = xx
-          .div(sig.mul(sig))
-          .exp()
-          .mul(bow.negate().div(float(18).div(v).min(3)).exp())
-          .mul(smoothstep(0, 0.5, bow));
-        const churn = radius.mul(4).sub(age.mul(3)).sin().mul(wash).mul(0.05);
-        slope.addAssign(normal.mul(churn.sub(x.mul(3.6).sin().mul(arms).mul(0.3))).mul(gain));
-        // Keep broad bow arms in the normal only.
-        const bubbles = smoothstep(0.12, 0.9, stern)
-          .oneMinus()
-          .mul(smoothstep(0.04, 0.45, src.element(slot).w));
-        foam.addAssign(wash.mul(0.52).mul(bubbles).mul(gain));
-      },
-    );
+    trail.shade(p, slope, foam);
     const edge = uv().min(uv().oneMinus());
     return vec4(slope, foam, collar).mul(smoothstep(0, 0.1, edge.x.min(edge.y)));
   })();
@@ -275,7 +204,7 @@ function fieldNodes(state: WakeState) {
     update(t: number) {
       time.value = t;
       count.value = u.uCount.value;
-      samples.value = u.uTrailN.value;
+      trail.samples.value = u.uTrailN.value;
       footprint.value = u.footprint.value;
     },
   };
@@ -301,6 +230,7 @@ export class WakeField extends WakeState {
     const texel = this.rect.z / this.target.width;
     this.rect.set(Math.round(x / texel) * texel, Math.round(z / texel) * texel, this.rect.z, 1);
     this.nodes.update(time);
+    this.packPlanes();
     const prev = renderer.getRenderTarget(),
       face = renderer.getActiveCubeFace(),
       mip = renderer.getActiveMipmapLevel();

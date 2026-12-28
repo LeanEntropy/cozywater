@@ -7,10 +7,11 @@
 // The water reads it with ONE fetch per pixel, so the per-pixel cost no longer grows with
 // the number of sources.
 //
-// the raft's wake is laid along the PATH it sailed (MAX_TRAIL samples of the first
-// reserved source, uploaded as uTrail): a stern wash and two bow arms that age, widen and dissolve
-// where they were left, so the wake bends with a turn and never swings behind the heading or stops
-// on the window's edge. Still one pass, still one fetch in the water; the source budget is unchanged.
+// the raft's wake is laid along the PATH it sailed (up to MAX_TRAIL points of the first reserved
+// source, uploaded as uTrail and uTrailAxis): a stern wash and two bow arms that age, widen and
+// dissolve where they were left, so the wake bends with a turn and never swings behind the heading or
+// stops on the window's edge. Where the path meets itself the waves add up. Still one pass, still one
+// fetch in the water; the source budget is unchanged.
 //
 // Budget: MAX_FIELD_SOURCES = 8 per field, the
 // first 2 for reserved sources (the raft, the swimmer). Past 8, rankWakeSources() culls what
@@ -46,6 +47,8 @@ uniform int uCount;
 uniform vec4 uSrc[N_SRC];     // x, z, strength 0..1, speed m/s
 uniform vec4 uSrcDir[N_SRC];  // dir.x, dir.z, half length, half width
 uniform vec4 uTrail[N_TRAIL]; // x, z, age (s), speed (m/s): the trail owner's path, newest first
+uniform vec4 uTrailAxis[N_TRAIL]; // xy: back along the path, length 1 + index. zw: curvature
+uniform vec4 uPlanes[N_TRAIL / 4 * 3]; // the planes square to uTrailAxis, four to a block: x, z, offset
 uniform vec4 uBounds;
 uniform int uTrailN;          // samples in use (0: no trail)
 uniform vec4 uTrailHull;      // half length, half width, strength, owner slot
@@ -55,44 +58,23 @@ varying vec2 vUv;
 // heading): the stern wash (a foam lane that widens and dissolves with age) and the two bow arms
 // (a short wave packet moving out at a fixed share of the speed: a V of ~19 degrees that bends with
 // the turns). Everything fades with the age of the water it was laid on, so it never ends on an edge.
-vec3 trailWake(vec2 xz) {
-  if (uTrailN < 2 || any(lessThan(xz,uBounds.xy)) || any(greaterThan(xz,uBounds.zw))) return vec3(0.0);
-  float best = 1e9;
-  vec2 bd = vec2(0.0);
-  float bAge = 0.0;
-  float bSpd = 0.0;
-  float bI = 0.0;
-  for (int i = 0; i < N_TRAIL - 1; i++) {
-    if (i >= uTrailN - 1) break;
-    vec4 a = uTrail[i];
-    vec4 b = uTrail[i + 1];
-    vec2 ab = b.xy - a.xy;
-    float h = clamp(dot(xz - a.xy, ab) / max(dot(ab, ab), 1e-4), 0.0, 1.0);
-    vec2 d = xz - (a.xy + ab * h);
-    float dd = dot(d, d);
-    if (dd < best) {
-      best = dd;
-      bd = d;
-      bAge = mix(a.z, b.z, h);
-      bSpd = mix(a.w, b.w, h);
-      bI = float(i) + h;
-    }
-  }
+// d: offset from the path. at: age, speed and sample index of the water there.
+vec3 trailWave(vec2 xz, vec2 d, vec3 at, float end) {
   float hl = uTrailHull.x;
   float hw = uTrailHull.y;
-  float L = sqrt(best);
-  vec2 nl = bd / max(L, 1e-3);
-  float v = clamp(bSpd, 0.4, 12.0);
-  float spK = smoothstep(0.25, 3.0, bSpd);
-  float tStern = bAge - hl / v;   // time since the stern left this water
-  float tBow = bAge + hl / v;     // time since the bow reached it
+  float L = length(d);
+  vec2 nl = d / max(L, 1e-3);
+  float v = clamp(at.y, 0.4, 12.0);
+  float spK = smoothstep(0.25, 3.0, at.y);
+  float tStern = at.x - hl / v;   // time since the stern left this water
+  float tBow = at.x + hl / v;     // time since the bow reached it
   // nothing ahead of the bow (the head of the path is the hull's centre)
   vec4 s0 = uSrc[int(uTrailHull.w)];
   vec2 dir0 = uSrcDir[int(uTrailHull.w)].xy;
   float ahead = dot(xz - s0.xy, dir0) - hl;
-  float mask = mix(1.0, 1.0 - smoothstep(-1.0, 0.6, ahead), 1.0 - smoothstep(1.0, 2.5, bI));
+  float mask = mix(1.0, 1.0 - smoothstep(-1.0, 0.6, ahead), 1.0 - smoothstep(1.0, 2.5, at.z));
   // the old end of the path: fade out, never a cut
-  float tailK = 1.0 - smoothstep(float(uTrailN) - 3.0, float(uTrailN) - 1.2, bI);
+  float tailK = 1.0 - smoothstep(end - 3.0, end - 1.2, at.z);
   vec3 acc = vec3(0.0);
   // --- stern wash
   float tf = min(2.6, 12.0 / v);
@@ -101,7 +83,7 @@ vec3 trailWake(vec2 xz) {
   float washK = smoothstep(0.0, 0.3, tStern) * exp(-max(tStern, 0.0) / tf) * spK;
   acc.z += wash * washK * 0.52;
   // the wash is churned: a little slope so it breaks the reflection (the surface adds the foam)
-  acc.xy += nl * sin(L * 4.0 - bAge * 3.0) * wash * washK * 0.05;
+  acc.xy += nl * sin(L * 4.0 - at.x * 3.0) * wash * washK * 0.05;
   // --- bow arms
   float ta = min(3.0, 18.0 / v);
   float c = 0.33 * v;
@@ -112,6 +94,46 @@ vec3 trailWake(vec2 xz) {
   // Keep broad bow arms in the normal only. Bubbles decay close behind the stern.
   acc.z *= (1. - smoothstep(.12, .9, tStern)) * smoothstep(.04, .45, s0.w);
   return acc * mask * tailK * uTrailHull.z;
+}
+
+// Every stretch of path that this water lies beside adds one wave. Both neighbours of a point test
+// the same plane through it, so each hands over to the next at one foot, age and distance.
+vec3 trailStretch(vec2 xz, int i, float fa, float fb) {
+  vec4 a = uTrailAxis[i];
+  vec4 b = uTrailAxis[i + 1];
+  float la = length(a.xy);
+  float lb = length(b.xy);
+  float h = fa < 0.0 ? 0.0 : fa / (fa - fb * la / lb);
+  vec4 at = mix(uTrail[i], uTrail[i + 1], h);
+  vec2 d = xz - at.xy;
+  vec2 t = mix(a.xy / la, b.xy / lb, h);
+  // fade out before the centre of the turn, where the planes cross and a stretch ends
+  float side = (t.x * d.y - t.y * d.x) / max(length(t), 1e-3);
+  vec2 fade = 1.0 - smoothstep(0.35, 0.85, side * mix(a.zw, b.zw, h));
+  float w = fade.x * fade.y;
+  if (w <= 0.0) return vec3(0.0);
+  float end = length(uTrailAxis[uTrailN - 1].xy);
+  return w * trailWave(xz, d, vec3(at.zw, mix(la, lb, h) - 1.0), end);
+}
+
+vec3 trailWake(vec2 xz) {
+  vec3 acc = vec3(0.0);
+  if (uTrailN < 2 || any(lessThan(xz,uBounds.xy)) || any(greaterThan(xz,uBounds.zw))) return acc;
+  float last = -1.0;
+  // Four planes at a time: this search is most of the cost.
+  for (int k = 0; k < N_TRAIL / 4; k++) {
+    if (4 * k >= uTrailN) break;
+    vec4 fb = uPlanes[3 * k] * xz.x + uPlanes[3 * k + 1] * xz.y + uPlanes[3 * k + 2];
+    vec4 fa = vec4(last, fb.xyz);
+    last = fb.w;
+    bvec4 past = greaterThanEqual(fa, vec4(0.0));
+    bvec4 hit = bvec4(vec4(past) * vec4(lessThan(fb, vec4(0.0))));
+    if (k == 0 && fb.x < 0.0) hit.y = true; // round cap ahead of the hull
+    if (!any(hit)) continue;
+    for (int j = 0; j < 4; j++)
+      if (hit[j]) acc += trailStretch(xz, 4 * k + j - 1, fa[j], fb[j]);
+  }
+  return acc;
 }
 
 void main() {
@@ -256,6 +278,7 @@ export class WakeField extends WakeState {
       this.rect.z,
     );
     (this.mat.uniforms.uTime as { value: number }).value = time;
+    this.packPlanes();
     const prev = renderer.getRenderTarget();
     renderer.setRenderTarget(this.target);
     renderer.render(this.scene, this.cam);

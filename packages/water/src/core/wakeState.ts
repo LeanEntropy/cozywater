@@ -1,4 +1,7 @@
 import * as THREE from "three";
+import { WakeTrail } from "./wakeTrail.js";
+
+export { MAX_TRAIL, TRAIL_LIFE_S } from "./wakeTrail.js";
 
 export const MAX_FIELD_SOURCES = 8;
 
@@ -79,17 +82,13 @@ export function rankWakeSources(
   return { kept, dropped: cand.length - kept.length, culled };
 }
 
-/** samples of the trail owner's path (the raft): newest first, the live position at 0. */
-export const MAX_TRAIL = 20;
-/** a trail sample older than this is dropped (s) */
-export const TRAIL_LIFE_S = 9;
-
 export class WakeState {
   /** centre x, centre z, size (m), on (1/0): the water's uWakeRect */
   readonly rect = new THREE.Vector4(0, 0, 64, 0);
   readonly splash = new THREE.Vector3();
   readonly pose = new THREE.Vector4();
   private readonly limit: number;
+  private readonly trail = new WakeTrail();
   constructor(footprint: THREE.Texture, sizeM = 64, maxSources = MAX_FIELD_SOURCES) {
     if (!Number.isInteger(maxSources) || maxSources < 1 || maxSources > MAX_FIELD_SOURCES)
       throw Error("Expected 1 to 8 wake sources");
@@ -97,7 +96,6 @@ export class WakeState {
     this.rect.z = sizeM;
     const src: THREE.Vector4[] = [];
     const dir: THREE.Vector4[] = [];
-    for (let i = 0; i < MAX_TRAIL; i++) this.trailU.push(new THREE.Vector4());
     for (let i = 0; i < MAX_FIELD_SOURCES; i++) {
       src.push(new THREE.Vector4());
       dir.push(new THREE.Vector4(1, 0, 1, 1));
@@ -113,97 +111,29 @@ export class WakeState {
       uCount: { value: 0 },
       uSrc: { value: src },
       uSrcDir: { value: dir },
-      uTrail: { value: this.trailU },
-      uBounds: { value: new THREE.Vector4() },
-      uTrailN: { value: 0 },
-      uTrailHull: { value: new THREE.Vector4(3, 3, 0, 0) },
+      ...this.trail.inputs,
     };
   }
   readonly inputs;
   private readonly weights = new Map<string, number>();
-  // the trail owner's path (the first reserved source with an id: the raft). Stored
-  // samples are [x, z, clock at the time, speed]; the live position is prepended on upload.
-  private readonly trailU: THREE.Vector4[] = [];
-  private trail: { x: number; z: number; t: number; speed: number }[] = [];
-  private trailId: string | null = null;
-  private clock = 0;
   /** samples uploaded by the last setSources() (debug, tests, telemetry) */
-  trailCount = 0;
+  get trailCount(): number {
+    return this.trail.inputs.uTrailN.value;
+  }
 
+  /** Carry the recorded path along with the water. */
+  advect(x: number, z: number): void {
+    this.trail.advect(x, z);
+  }
   /** Forget the path (a teleport): the wake starts again from the hull. */
-  advect(x: number, z: number) {
-    for (const p of this.trail) {
-      p.x += x;
-      p.z += z;
-    }
-  }
   clearTrail(): void {
-    this.trail = [];
+    this.trail.clear();
   }
 
-  private stepTrail(slots: { s: WakeSource; w: number }[], dt: number): void {
-    this.clock += dt;
-    const now = this.clock;
-    const slot = slots.findIndex((e) => e.s.reserved && e.s.id);
-    const hull = this.inputs.uTrailHull.value;
-    const nU = this.inputs.uTrailN;
-    const own = slot >= 0 ? slots[slot] : undefined;
-    if (!own) {
-      this.trail = [];
-      this.trailId = null;
-      nU.value = 0;
-      this.trailCount = 0;
-      return;
-    }
-    const s = own.s;
-    if (this.trailId !== s.id) {
-      this.trail = [];
-      this.trailId = s.id as string;
-    }
-    const last = this.trail[0];
-    const moved = last ? Math.hypot(s.x - last.x, s.z - last.z) : Number.POSITIVE_INFINITY;
-    // a jump (teleport, bookmark): no streak across the lake
-    if (last && moved > 12 + Math.abs(s.speed) * 0.5) this.trail = [];
-    const spacing = Math.max(1, Math.min(Math.abs(s.speed) * TRAIL_LIFE_S, 54) / (MAX_TRAIL - 3));
-    if (this.trail.length === 0 || moved >= spacing)
-      this.trail.unshift({ x: s.x, z: s.z, t: now, speed: Math.abs(s.speed) });
-    while (
-      this.trail.length > MAX_TRAIL - 1 ||
-      (this.trail.length > 0 && now - (this.trail.at(-1)?.t ?? now) > TRAIL_LIFE_S)
-    )
-      this.trail.pop();
-    // upload: the live hull first, then the stored samples
-    this.trailU[0]?.set(s.x, s.z, 0, Math.abs(s.speed));
-    let minX = s.x,
-      maxX = s.x,
-      minZ = s.z,
-      maxZ = s.z,
-      fastest = Math.abs(s.speed),
-      oldest = 0;
-    let n = 1;
-    for (const p of this.trail) {
-      // (skip a stored sample the hull is still sitting on: a zero-length first segment)
-      if (n === 1 && Math.hypot(p.x - s.x, p.z - s.z) < 0.05) continue;
-      this.trailU[n]?.set(p.x, p.z, now - p.t, p.speed);
-      minX = Math.min(minX, p.x);
-      maxX = Math.max(maxX, p.x);
-      minZ = Math.min(minZ, p.z);
-      maxZ = Math.max(maxZ, p.z);
-      fastest = Math.max(fastest, p.speed);
-      oldest = now - p.t;
-      n++;
-    }
-    // Conservative envelope for the entire polyline, including turns.
-    // Allow four Gaussian widths beyond both the bow packet and stern wash.
-    const bow = 0.9 * s.halfWidth + 0.33 * (Math.max(0.4, fastest) * oldest + s.halfLength);
-    const sigma = 0.55 + 0.1 * (oldest + s.halfLength / 0.4);
-    const wash = 0.8 * s.halfWidth + 0.22 * oldest;
-    const pad = Math.max(bow + 4 * sigma, 4 * wash);
-    this.inputs.uBounds.value.set(minX - pad, minZ - pad, maxX + pad, maxZ + pad);
-    nU.value = n;
-    this.trailCount = n;
-    hull.set(s.halfLength, s.halfWidth, s.strength * own.w, slot);
+  packPlanes(): void {
+    this.trail.packPlanes();
   }
+
   /** what the last setSources() put in the slots (debug, tests, telemetry) */
   drawn: { id: string | undefined; strength: number }[] = [];
   lastRank: WakeRank = { kept: [], dropped: 0, culled: 0 };
@@ -284,7 +214,7 @@ export class WakeState {
       dir[i]?.set(e.s.dirX, e.s.dirZ, e.s.halfLength, e.s.halfWidth);
     }
     this.drawn = slots.map((e) => ({ id: e.s.id, strength: e.s.strength * e.w }));
-    this.stepTrail(slots, Number.isFinite(dt) ? Math.max(0, dt) : 0);
+    this.trail.step(slots, Number.isFinite(dt) ? Math.max(0, dt) : 0);
   }
 
   setFootprint(texture: THREE.Texture) {

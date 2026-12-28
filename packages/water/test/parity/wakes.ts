@@ -2,6 +2,8 @@ import { DataTexture, DataUtils, RedFormat, WebGLRenderer } from "three";
 import { WebGPURenderer } from "three/webgpu";
 import { WakeField as GPUField } from "../../src/tsl/wakeField.js";
 import { WakeField as GLField } from "../../src/webgl2/wakeField.js";
+import { STEP, seamScenes } from "./paths.js";
+import { HULL } from "./seamMetric.js";
 
 // Compare signed slopes and intensity before lighting or foam thresholding.
 export async function wakes() {
@@ -44,8 +46,13 @@ export async function wakes() {
     for (const [name, size] of [
       ["contacts", 128],
       ["turn", 384],
+      ["uturn-4m-5.6", 384],
+      ["eight-5m-5.6", 384],
+      ["reverse-curve-3", 384],
       ["clear", 256],
     ] as const) {
+      const path = seamScenes().find((scene) => scene.name === name);
+      const last = path?.captures[2] ?? 0;
       for (const field of [a, b]) {
         field.target.setSize(size, size);
         if (name === "contacts") {
@@ -78,6 +85,14 @@ export async function wakes() {
             );
           }
           if (field.trailCount < 6) throw Error("Missing curved trail");
+        } else if (path) {
+          field.clearTrail();
+          for (const pose of path.poses.slice(0, last + 1))
+            field.setSources(
+              [{ ...pose, ...HULL, id: "boat", reserved: true, strength: 1, footprint: "box" }],
+              STEP,
+            );
+          if (field.trailCount < 6) throw Error(`Missing trail in ${name}`);
         } else field.setSources([]);
       }
       a.render(gl, 0.34, -0.71, 4);
@@ -90,14 +105,13 @@ export async function wakes() {
         max = 0,
         sum = 0;
       for (let i = 0; i < ref.length; i++) {
-        if (i % 4 === 3) continue;
         const expected = DataUtils.fromHalfFloat(ref[i]!);
         const diff = Math.abs(expected - DataUtils.fromHalfFloat(data[i]!));
         peak = Math.max(peak, expected);
         max = Math.max(max, diff);
         sum += diff;
       }
-      results.push({ name, size, peak, max, mean: sum / (size * size * 3) });
+      results.push({ name, size, peak, max, mean: sum / ref.length });
     }
     return results;
   } finally {

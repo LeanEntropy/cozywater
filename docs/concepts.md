@@ -45,7 +45,7 @@ const handle = water.addWakeSource({
 handle.remove();
 ```
 
-The source accepts `object` instead of `pose`, an optional strength, and `reserved: true` to reserve a slot. Use a circle for round objects. One texture footprint with positive `span` can centre the field on a hull. Set `wake.window` in metres and `wake.maxSources` to limit concurrent sources. For static objects use `addObstacle`. See [the example helpers](../examples/props.ts).
+The source accepts `object` instead of `pose`, an optional strength, and `reserved: true` to reserve a slot. The first reserved source leaves a wake along the path it travelled. That wake stays continuous through turns, and where the path crosses itself the waves add up. Use a circle for round objects. One texture footprint with positive `span` can centre the field on a hull. Set `wake.window` in metres and `wake.maxSources` to limit concurrent sources. For static objects use `addObstacle`. See [the example helpers](../examples/props.ts).
 
 ## Lighting and reflections
 
