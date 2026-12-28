@@ -69,7 +69,7 @@ const wake = water.addWakeSource({
 wake.remove();
 ```
 
-The first reserved source in the field keeps a path for curved bow waves and stern wash. Use a circular footprint for a rock. For a textured hull, supply a footprint texture and its positive width in metres as `span`. The host owns the texture. The field follows the textured hull or defaults to the camera. When teleporting, the tracker clears the old path.
+The first reserved source in the field keeps a path for curved bow waves and stern wash. Use a circular footprint for a rock. For a textured hull, supply a footprint texture and its positive width in metres as `span`. The host owns the texture. The field follows the textured hull or defaults to the camera. When teleporting, the tracker clears the old path. `foamTrail` adds white foam behind a fast boat, described in [concepts](concepts.md#foam-trail-of-a-fast-boat).
 
 The default field covers a 64 m square. Set `wake: { window: 32, maxSources: 4 }` in the constructor for a smaller area or source budget. Low, Medium and High use 128, 256 and 384 texels per side respectively. The TSL pass writes signed slopes and foam intensity to a half-float render target. These visual disturbances leave CPU heights, flow and buoyancy unchanged. Set `wake: false` to skip the pass.
 

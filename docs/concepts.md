@@ -61,6 +61,54 @@ handle.remove();
 
 The source accepts `object` instead of `pose`, an optional strength, and `reserved: true` to reserve a slot. The first reserved source leaves a wake along the path it travelled. That wake stays continuous through turns, and where the path crosses itself the waves add up. Use a circle for round objects. One texture footprint with positive `span` can centre the field on a hull. Set `wake.window` in metres and `wake.maxSources` to limit concurrent sources. For static objects use `addObstacle`. See [the example helpers](../examples/props.ts).
 
+### Foam trail of a fast boat
+
+`foamTrail: true` on a wake source draws two ribbons of white foam, one from each side of the hull, and churned water behind the engine. The foam breaks into flecks and is gone after about two seconds. It is drawn on WebGL2 and WebGPU and changes no height query. See [the boat example](../examples/boat/main.ts).
+
+```js
+const wake = water.addWakeSource({
+  id: "boat", object: boat, footprint: "box", radius: 0.7, halfLength: 1.9,
+  foamTrail: { startSpeed: 1.8, fullSpeed: 4.4, lifetime: 2.25, strength: 1 }
+});
+```
+
+The values above are the defaults. Settings of `foamTrail`:
+
+| Name | Type | Default | Range | What it does |
+|---|---|---|---|---|
+| `startSpeed` | number | 1.8 | 0 or more, m/s | Below this speed the boat leaves no foam. |
+| `fullSpeed` | number | 4.4 | above `startSpeed`, m/s | The foam grows up to this speed and stays the same above it. |
+| `lifetime` | number | 2.25 | 0.5 to 8 s | Time until the foam is gone. The trail is about as long as the boat travels in that time. |
+| `strength` | number | 1 | 0 to 1 | How white and dense the foam is. |
+
+Values outside the range throw. Settings of the wake source that shape the same trail:
+
+| Name | Type | Default | Range | What it does |
+|---|---|---|---|---|
+| `radius` | number | 0.5 | half the hull's width, m | Sets the distance between the ribbons and how wide each one is. |
+| `halfLength` | number | `radius` | half the hull's length, m | Shapes the bow and stern waves. The foam does not change. |
+| `strength` | number | 1 | 0 to 1 | Scales the waves and the foam together. A `strength` in the pose replaces it for that frame. |
+| `vx`, `vz` in the pose | number | measured from the movement | m/s | The speed that `startSpeed` and `fullSpeed` compare. The current is subtracted, so a boat that drifts with it leaves no foam. |
+| `reserved` | boolean | false | | Always on with `foamTrail`. |
+
+The look value `wakeFoam` (0.8 by default, set with `water.setPreset({ wakeFoam })`) controls the older, soft white wash and the foam at the hull, not the ribbons. The ribbon spread, the break-up and the length of the engine wash are fixed.
+
+Starting points for other boats:
+
+| Boat | `radius` | `startSpeed` | `fullSpeed` | `lifetime` |
+|---|---|---|---|---|
+| Small or slow, about 1 m long at 1.5 m/s | 0.2 | 0.6 | 1.3 | 1.5 |
+| Motor boat, about 4 m long at 6 m/s | 0.7 | 1.8 | 4.4 | 2.25 |
+| Large and fast, about 9 m long at 14 m/s | 1.5 | 4 | 10 | 3 |
+
+Limits:
+
+- One source at a time can have a foam trail. A second one throws. Remove the first one to hand the trail over. This source also takes the wake that follows the travelled path, before any other reserved source.
+- Settings are read when the source is added. To change them, call `remove()` and add the source again with the same `id` in the same frame. Its trail goes on.
+- The recorded path is about 60 m long, and shorter in long tight turns. A trail that would be longer fades out at its end. With the default `lifetime` that happens above about 25 m/s.
+- For a textured hull, a step faster than 40 m/s counts as a teleport and clears the trail. Without `foamTrail` that limit is 12 m/s.
+- The first source with a foam trail recompiles the water shader once. Add it while the scene loads.
+
 ## Lighting and reflections
 
 Each update reads the brightest visible directional light, hemisphere and ambient lights, scene background colour and fog. Update these first when animating a day cycle. To override one channel, call `water.setEnvironment({ fogColor: new T.Color(0xc4d2db) })`. A custom sky can supply the complete linear [WaterEnv](api/index/interfaces/WaterEnv.md) through `water.setLighting(env)`. Call `water.setEnvironment("auto")` to clear overrides.

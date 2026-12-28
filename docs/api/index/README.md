@@ -19,6 +19,7 @@
 
 - [Disturber](interfaces/Disturber.md)
 - [FloatOptions](interfaces/FloatOptions.md)
+- [FoamTrailOptions](interfaces/FoamTrailOptions.md)
 - [InteractiveOptions](interfaces/InteractiveOptions.md)
 - [MapRect](interfaces/MapRect.md)
 - [Pose](interfaces/Pose.md)
