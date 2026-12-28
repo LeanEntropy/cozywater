@@ -1,8 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.4.1 (2026-12-28)
 
-- The wake of a reserved source no longer breaks into pieces with hard edges where its path bends or crosses itself, on WebGL2 and WebGPU. Each stretch of the path now lays its own waves and hands over to the next at one shared line, and waves that meet add up. A boat that reverses ends one wake at the turning point and starts another. Turns look different by design: the water inside a tight turn is calmer, crossings are livelier, and after long tight circling the oldest wake ends sooner. Straight wakes are unchanged. `debugState().trail` can now reach 48.
+- Smoother wakes through turns and crossings. The wake of a reserved source no longer breaks into pieces with hard edges where its path bends or crosses itself, on WebGL2 and WebGPU. Each stretch of the path now lays its own waves and hands over to the next at one shared line, and waves that meet add up. A boat that reverses ends one wake at the turning point and starts another. Turns look different by design: the water inside a tight turn is calmer, crossings are livelier, and after long tight circling the oldest wake ends sooner. Straight wakes are unchanged. `debugState().trail` can now reach 48.
+- The smoother wake costs more in turns on WebGL2. On an RTX 3070 Laptop GPU its pass went from 0.04 to 0.09 ms in tight circles and rose by 13% on a straight course, and a whole frame took about 3% longer. On WebGPU the change is close to the measuring noise.
+- New: a white foam trail for fast boats, on WebGL2 and WebGPU. `foamTrail: true` on `addWakeSource` draws a ribbon of foam from each side of the hull and churned water behind the engine. The foam starts at 1.8 m/s, reaches full strength at 4.4 m/s, breaks into flecks and is gone after about two seconds. `foamTrail: { startSpeed, fullSpeed, lifetime, strength }` changes that. It is off by default, and water without it is drawn as before. At 1920 x 1080 on High it adds 0.2 to 0.4 ms to a frame on the same GPU. See [the settings](docs/concepts.md#foam-trail-of-a-fast-boat).
+- New example, Fast boat: a motor boat on a course with straights, tight turns, a figure eight and a stop, with controls for its speed and the foam trail.
+- Known limits: a boat that reverses can still leave faint creases in the water. One source at a time can have a foam trail, and a second one throws. The trail is at most about 60 m long.
 
 ## 0.4.0 (2026-12-28)
 
