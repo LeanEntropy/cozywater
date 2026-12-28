@@ -63,7 +63,7 @@ The source accepts `object` instead of `pose`, an optional strength, and `reserv
 
 ### Foam trail of a fast boat
 
-`foamTrail: true` on a wake source draws two ribbons of white foam, one from each side of the hull, and churned water behind the engine. The foam breaks into flecks and is gone after about two seconds. It is drawn on WebGL2 and WebGPU and changes no height query. See [the boat example](../examples/boat/main.ts).
+`foamTrail: true` on a wake source draws two ribbons of white foam, one from each side of the hull, and churned water behind the engine. Each ribbon starts as a thin line at the tip of the bow, follows the side of the hull and widens towards the stern. The foam breaks into flecks and is gone after about two seconds. It is drawn on WebGL2 and WebGPU and changes no height query. See [the boat example](../examples/boat/main.ts).
 
 ```js
 const wake = water.addWakeSource({
@@ -86,7 +86,7 @@ Values outside the range throw. Settings of the wake source that shape the same 
 | Name | Type | Default | Range | What it does |
 |---|---|---|---|---|
 | `radius` | number | 0.5 | half the hull's width, m | Sets the distance between the ribbons and how wide each one is. |
-| `halfLength` | number | `radius` | half the hull's length, m | Shapes the bow and stern waves. The foam does not change. |
+| `halfLength` | number | `radius` | half the hull's length, m | Shapes the bow and stern waves. The foam starts this far ahead of the source and leaves the hull this far behind it. |
 | `strength` | number | 1 | 0 to 1 | Scales the waves and the foam together. A `strength` in the pose replaces it for that frame. |
 | `vx`, `vz` in the pose | number | measured from the movement | m/s | The speed that `startSpeed` and `fullSpeed` compare. The current is subtracted, so a boat that drifts with it leaves no foam. |
 | `reserved` | boolean | false | | Always on with `foamTrail`. |
@@ -103,6 +103,8 @@ Starting points for other boats:
 
 Limits:
 
+- The line along the hull assumes a common boat shape with a pointed bow, `radius` and `halfLength` in size, also for a textured hull. A source with `footprint: "circle"` gets an ellipse. A blunter hull covers part of the line. In reverse there is no line at the bow.
+- Give `radius` and `halfLength` at the waterline, and let the bow point along the local +Z axis of `object` or the `yaw` of the pose. Otherwise the line lies beside the hull.
 - One source at a time can have a foam trail. A second one throws. Remove the first one to hand the trail over. This source also takes the wake that follows the travelled path, before any other reserved source.
 - Settings are read when the source is added. To change them, call `remove()` and add the source again with the same `id` in the same frame. Its trail goes on.
 - The recorded path is about 60 m long, and shorter in long tight turns. A trail that would be longer fades out at its end. With the default `lifetime` that happens above about 25 m/s.

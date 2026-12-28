@@ -27,7 +27,7 @@ export function boat() {
     mesh.rotation.x = Math.PI / 2;
     mesh.position.y = bottom + height;
   };
-  deck(0.94, -0.35, 0.5, "#27406b");
+  deck(1, -0.35, 0.5, "#27406b");
   deck(1, 0.15, 0.4, "#f3ead6");
   deck(0.86, 0.5, 0.08, "#a8683a");
   const block = (size: [number, number, number], y: number, z: number, color: string) =>

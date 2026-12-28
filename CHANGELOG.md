@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The foam trail of a fast boat now starts at the tip of the bow, on WebGL2 and WebGPU. A thin, slightly broken line of foam follows each side of the hull and widens into the ribbon behind the boat. It uses the speeds and strength of the trail, and `halfLength` now sets where it starts. Behind the stern the trail is unchanged.
+
 ## 0.4.1 (2026-12-28)
 
 - Smoother wakes through turns and crossings. The wake of a reserved source no longer breaks into pieces with hard edges where its path bends or crosses itself, on WebGL2 and WebGPU. Each stretch of the path now lays its own waves and hands over to the next at one shared line, and waves that meet add up. A boat that reverses ends one wake at the turning point and starts another. Turns look different by design: the water inside a tight turn is calmer, crossings are livelier, and after long tight circling the oldest wake ends sooner. Straight wakes are unchanged. `debugState().trail` can now reach 48.
