@@ -95,6 +95,8 @@ export async function bank(
   height: (x: number, z: number) => number,
   segments = 300,
   allowStone: (x: number, z: number) => boolean = () => true,
+  /** strength of the rings that leave rocks in the water, none by default */
+  reflect?: number,
 ) {
   const g = new T.PlaneGeometry(80, 80, segments, segments).rotateX(-Math.PI / 2);
   const p = g.attributes.position;
@@ -136,7 +138,10 @@ export async function bank(
     }
     g.computeVertexNormals();
     stones.part(g, [0x726363, 0x99847a, 0x726e70, 0xb49d89][Math.floor(rand() * 4)], x, y, z);
-    if (solid && y <= 0) water.addObstacle({ x, z, radius: radius * 0.96 });
+    if (!solid || y > 0) return;
+    const foot = { x, z, radius: radius * 0.96 };
+    if (reflect === undefined) water.addObstacle(foot);
+    else water.addObstacle({ ...foot, reflect });
   }
   for (let i = 0; i < 1300; i++) {
     const x = rand() * 36 - 18,

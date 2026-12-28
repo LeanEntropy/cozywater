@@ -13,6 +13,7 @@ const input = [
   "demos/tarn/shallows",
   "demos/tarn/beach",
   "lookdev-shallows",
+  "walls",
 ].map((name) => resolve("examples", name, "index.html"));
 const config = {
   root: resolve("examples"),
