@@ -21,8 +21,8 @@ const { params, scene, water, start, controls, camera, canvas, tier, onTier } = 
   },
 );
 water.setPreset({ swell: 0.26, wakeFoam: 1.25 });
-const { rock, stones } = await bank(scene, water, cove, 144);
-const post = { x: 1, z: 2.25, radius: 0.46 };
+const { rock, stones } = await bank(scene, water, cove, 144, undefined, 0.5);
+const post = { x: 1, z: 2.25, radius: 0.46, reflect: 0.5 };
 const rocks = [
   [-5, 2, 1.13],
   [-4.15, 2.65, 0.48],

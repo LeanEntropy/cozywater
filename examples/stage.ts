@@ -2,6 +2,7 @@ import { type Tier, tiers, Water, type WaterOptions } from "cozywater";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
+import { checkGpu } from "./hardware";
 
 type Point = [number, number, number];
 
@@ -64,13 +65,14 @@ export async function prepare(
   const webgpu = requestedGPU ? await device() : null;
   const renderer = webgpu ?? new T.WebGLRenderer();
   const webgl = renderer instanceof T.WebGLRenderer ? renderer : null;
+  const hardware = params.has("hardware") || params.has("gpu");
   // The hardware probe also checks the WebGL adapter on comparison runs.
   const gl =
     webgl?.getContext() ??
-    (params.has("hardware") ? document.createElement("canvas").getContext("webgl2") : null);
+    (hardware ? document.createElement("canvas").getContext("webgl2") : null);
   const ext = gl?.getExtension("WEBGL_debug_renderer_info");
   const gpu = gl && ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : "unknown";
-  if (params.has("hardware") && !/NVIDIA.*T1200/i.test(gpu)) throw Error(gpu);
+  if (hardware) checkGpu(gpu, params.get("gpu"));
   renderer.info.autoReset = false;
   document.body.append(renderer.domElement);
   document.body.classList.toggle("clean", params.has("clean"));

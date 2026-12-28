@@ -42,16 +42,19 @@ import {
 } from "../core/params.js";
 import { calmAt, presetWaves } from "../core/presets.js";
 import { mappedFlow, type Simulation } from "../core/simulation.js";
+import { WALL_GLOW } from "../core/walls.js";
 import { MAP_DEPTH_RANGE } from "../core/waterMap.js";
 import { bedTexture, DEFAULT_BED } from "../webgl2/bed.js";
 import { makeRippleTexture } from "../webgl2/textures.js";
 import type { WaterEnv } from "../webgl2/waterMaterial.js";
 import type { InteractiveField } from "./interactive.js";
+import { lapFine, lapFoam } from "./lapping.js";
 import type { PlanarMirror } from "./reflection.js";
 import { shoreline } from "./shore.js";
 import { terrainFilm } from "./swash.js";
 import { opaqueHit, visibilityAt } from "./transmission.js";
 import type { WakeField } from "./wakeField.js";
+import { type WallNodes, wallNodes } from "./walls.js";
 
 export function surface(
   sim: Simulation,
@@ -155,6 +158,7 @@ export function surface(
   const vertexNormal = varyingProperty("vec3", "cozySwellNormal");
   const full = uniform(1);
   let patch: InteractiveField | undefined;
+  let walls: WallNodes | undefined;
   const position = Fn(() => {
     const depth = sample(initial).r.mul(MAP_DEPTH_RANGE);
     const amp = swell.mul(smoothstep(fade.mul(0.1875), fade, depth));
@@ -181,6 +185,18 @@ export function surface(
     );
     p.y.addAssign(lift.height);
     normal.subAssign(vec3(lift.slope.x, 0, lift.slope.y));
+    if (walls) {
+      const { back, lapping } = walls.waves(
+        modelWorldMatrix.mul(vec4(p, 1)).xz.toVar(),
+        depth,
+        windWave.z.mul(windShelter(depth)),
+        amp,
+        positionGeometry.xz.length().mul(grid.y).max(grid.x),
+      );
+      p.y.addAssign(back.x.add(lapping.x));
+      const slope = back.yz.add(lapping.yz);
+      normal.subAssign(vec3(slope.x, 0, slope.y));
+    }
     // Travelling surf crests, height-limited by the depth (CPU twin: core/surf.ts surfWave).
     const bankUV = initial.sub(vec2(rect.x, rect.y)).mul(vec2(rect.z, rect.w));
     const outside = bankUV.sub(0.5).abs();
@@ -389,11 +405,21 @@ export function surface(
     }
     // The ripple's own slope per unit amplitude (none where the ripple is skipped on WebGL2).
     const ripRaw = rippleSlope.mul(strength.greaterThan(0.001).select(1, 0));
-    const slope = ripRaw
+    let slope = ripRaw
       .mul(strength.mul(0.32))
       .add(drops.xy.mul(0.19))
       .add(wk.xy)
       .add(bank.gb.mul(2).sub(1).mul(surfAt.slope));
+    const print = fp.x.max(fp.y);
+    const wall = walls?.waves(p, depth, windWave.z.mul(windShelter(depth)), amp, print);
+    if (wall) {
+      // Low lights the waves per vertex, so only the fine ripples are new there.
+      slope = slope.add(wall.back.yz.add(wall.lapping.yz).mul(full));
+      const detail = lapFine(p, wall.lap, print, ripple).toVar();
+      slope = slope.add(detail);
+      wall.lapping.yz.addAssign(detail);
+      facingWake = facingWake.add(wall.lapping.yz.dot(V.xz.mul(3.2).sub(L.xz.mul(2))));
+    }
     const rough = rippleAmount.add(rainK.mul(0.5)).add(wk.xy.length().mul(2)).saturate();
     const ns = n0.normalize();
     let n = ns.sub(vec3(slope.x, 0, slope.y)).normalize();
@@ -437,7 +463,10 @@ export function surface(
     // Project the undisplaced plane and stretch ripples along the view.
     const projected = projection.mul(vec4(original.x, level, original.y, 1));
     const fw = V.xz.negate().add(0.00001).normalize();
-    const tilt = n.xz.sub(ns.xz.mul(0.5));
+    let tilt = n.xz.sub(ns.xz.mul(0.5));
+    // On still water the picture in it breaks up most where a ring passes. Against the wall it
+    // keeps still, or the wall's own mirror image would show beside the wall.
+    if (wall) tilt = tilt.sub(wall.lapping.yz.mul(mix(-1, 1.5, smoothstep(0.1, 1.1, wall.lap.d))));
     const side = tilt.dot(vec2(fw.y.negate(), fw.x)).mul(V.y.mul(0.75).add(0.25));
     const offset = vec2(side, tilt.dot(fw)).mul(distort.mul(0.42));
     const flat = projected.xy.div(projected.w.max(0.00001));
@@ -589,6 +618,10 @@ export function surface(
     const ramp = mix(water, tint, clarity.mul(shelf.mul(0.33).add(0.21).add(near.mul(0.1)))).add(
       shallow.rgb.mul(bodyLight.rgb).mul(crest.mul(0.15)),
     );
+    // Light comes through the thin crest of a wave returning off a wall.
+    const glowing = wall
+      ? ramp.add(shallow.rgb.mul(bodyLight.rgb).mul(wall.back.w.mul(1.5).min(1).mul(WALL_GLOW)))
+      : ramp;
     const join = smoothstep(0, 0.85, dist)
       .oneMinus()
       .mul(smoothstep(36, 84, eye.length()).oneMinus());
@@ -597,7 +630,7 @@ export function surface(
       refl,
       pow(V.y.saturate().oneMinus(), 4).mul(0.18).add(0.012),
     );
-    const surfaceColor = mix(ramp, foot, join.mul(mix(0.89, 0.12, sand)));
+    const surfaceColor = mix(glowing, foot, join.mul(mix(0.89, 0.12, sand)));
     const base = (optics.spectral ? mix(surfaceColor, horizon, glint) : surfaceColor).mul(
       facingWake.div(facingWake.abs().mul(1.65).add(1)).add(1),
     );
@@ -672,6 +705,7 @@ export function surface(
       scene.opaqueGap,
       depth.add(positionWorld.y).sub(level).sub(scene.below),
       wk.z.mul(wakeFoam),
+      wall && smoothstep(0.06, 0.55, wall.back.w).mul(smoothstep(40, 85, eye.length()).oneMinus()),
     );
     const foamLight = bodyLight.rgb
       .mul(0.95)
@@ -692,11 +726,33 @@ export function surface(
     const tornLight = bands.carry.light(shoreLight.rgb, sun.rgb, L, mapped.a).mul(torn.y);
     // Where the sheet thins over the sand only the foam itself stays opaque.
     const film = mix(mix(1, smoothstep(0, 0.18, depth), sand), 1, torn.x);
-    const lively = mix(
+    let lively: Node<"vec3"> = mix(
       (patch ? base.mul(focusGain) : base).add(highlight).add(wakeLight),
       foamColor,
       coverage.alpha,
     );
+    if (wall) {
+      const laps = lapFoam(p, wall.lap, print, clock, ripple, bands.foam).toVar();
+      const foamy = host.shore?.foam === false ? 0 : 1;
+      // A crest gathers light on the side that faces the sun and a trough spreads it.
+      const focus = wall.lapping.x
+        .mul(9)
+        .sub(wall.lapping.yz.dot(L.xz.add(0.00001).normalize()).mul(2.4));
+      // Foam in still water takes the brightness of the light but keeps the cool tint of the water.
+      const lapLight = bodyLight.rgb
+        .mul(0.95)
+        .add(sun.rgb.mul(L.y.max(0)).mul(0.22).mul(mapped.a))
+        .dot(vec3(0.2126, 0.7152, 0.0722));
+      lively = lively
+        .mul(laps.z.mul(-0.36).add(1))
+        .mul(focus.div(focus.abs().mul(1.65).add(1)).add(1));
+      lively = mix(
+        lively,
+        mix(shallow.rgb, vec3(0.8, 1, 1), 0.65).mul(lapLight),
+        laps.x.mul(0.85 * foamy),
+      );
+      lively = mix(lively, vec3(0.93, 1, 1).mul(lapLight), laps.y.mul(foamy));
+    }
     return vec4(
       mix(
         mix(lively, tornLight, torn.x.div(film.max(1e-4))),
@@ -708,6 +764,16 @@ export function surface(
   });
   function setPatch(field?: InteractiveField) {
     patch = field;
+    build();
+  }
+  /** Walls are compiled in, so water without them stays as it is. */
+  function setWalls() {
+    walls = sim.walls.size ? wallNodes(sim.walls, clock) : undefined;
+    wallVersion = sim.walls.version;
+    build();
+  }
+  let wallVersion = sim.walls.version;
+  function build() {
     material.positionNode = position();
     material.fragmentNode = fragment();
     material.needsUpdate = true;
@@ -722,6 +788,8 @@ export function surface(
     glow.value.set(k.glowColor).multiplyScalar(k.wakeGlow);
     wakeFoam.value = k.wakeFoam;
     clock.value = sim.time;
+    if (wallVersion !== sim.walls.version) setWalls();
+    walls?.update(sim.time, sim.wind.dirDeg, sim.cycles);
     swell.value = presetWaves(k, sim.time).swell * k.swell;
     const wr0 = (sim.wind.dirDeg * Math.PI) / 180;
     windWave.value.set(Math.cos(wr0), Math.sin(wr0), sim.wind.amp, sim.wind.shelter);

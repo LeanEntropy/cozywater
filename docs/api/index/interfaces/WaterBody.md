@@ -136,6 +136,30 @@ readonly [`Wave`](Wave.md)[]
 
 ***
 
+### wallAt()?
+
+> `optional` **wallAt**(`x`, `z`, `depth`, `windAmp`, `swellAmp`, `t`): `number`
+
+height (m) that solid walls add by lapping, by sending wind waves and swell of the given amplitudes
+back and by sheltering the water behind them (absent: none, core/walls.ts).
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `x` | `number` |
+| `z` | `number` |
+| `depth` | `number` |
+| `windAmp` | `number` |
+| `swellAmp` | `number` |
+| `t` | `number` |
+
+#### Returns
+
+`number`
+
+***
+
 ### windWaves()?
 
 > `optional` **windWaves**(): `object`

@@ -6,6 +6,7 @@ import {
   PatchInputs,
   type WaterPoint,
 } from "./core/interactive.js";
+import { type AddObstacle, obstacles, type WallSet } from "./core/outline.js";
 import type { WaterLook } from "./core/params.js";
 import { type Tier, tiers } from "./core/presets.js";
 import { WaterQueries } from "./core/queries.js";
@@ -27,6 +28,7 @@ export { WakeSources } from "./webgl2/sources.js";
 import { type WaterEnv, WaterMaterial } from "./webgl2/waterMaterial.js";
 
 export interface RenderOptions {
+  walls?: WallSet;
   bounds: MapRect;
   shore: ReturnType<typeof createShore>;
   map: Promise<ReturnType<typeof decodeBake>>;
@@ -64,7 +66,7 @@ export class WaterRenderer extends QuerySurface {
   protected disposed = false;
   protected maps?: ReturnType<typeof decodeBake>;
   readonly queries: WaterQueries;
-  readonly addObstacle: RenderOptions["shore"]["contacts"]["addObstacle"];
+  readonly addObstacle: AddObstacle;
   readonly addWakeSource: WakeSources["addWakeSource"];
   addBody(body: import("./core/waterAt").WaterBody) {
     return this.queries.addBody(body);
@@ -110,7 +112,7 @@ export class WaterRenderer extends QuerySurface {
       showWake: controls.showWake,
     });
     this.queries = options.queries ?? new WaterQueries();
-    this.addObstacle = contacts.addObstacle;
+    this.addObstacle = obstacles(contacts.addObstacle, options.walls);
     this.addWakeSource = options.sources.addWakeSource.bind(options.sources);
     this.ready = options.map.then((maps) => {
       if (this.disposed) {

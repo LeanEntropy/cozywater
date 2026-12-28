@@ -1,4 +1,4 @@
-﻿import { Floater, type Water } from "cozywater";
+﻿import { Floater, type Tier, type Water } from "cozywater";
 import type { Water as GPUWater } from "cozywater/webgpu";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -88,6 +88,52 @@ export function floating(
   };
 }
 
+/**
+ * Bow ripples as the Tarn raft makes them (demos/tarn/vessel.ts), for a slow box of half width
+ * `half`: two discs at the leading corners pulse with the distance travelled.
+ * Ripples run at about 40 cells a second, so a small fine patch slows them down to `pace` in m/s.
+ * Slightly slower than the box, they sweep back from its corners and stay close. Choppy water
+ * hides them unless `push` is higher.
+ */
+export function bowRipples(
+  water: Pick<Water, "enableInteractive" | "addDisturber">,
+  model: T.Object3D,
+  half: number,
+  pace: number,
+  onTier: Set<(tier: Tier) => void>,
+  push = 1,
+) {
+  const scale = half / 0.5;
+  const last = { x: 0, z: 0 };
+  let travel = 0;
+  function follow() {
+    const { x, z } = model.position;
+    const step = Math.hypot(x - last.x, z - last.z);
+    if (step < 1) travel += step / scale;
+    return Object.assign(last, { x, z });
+  }
+  function enable() {
+    if (!water.enableInteractive({ size: pace * 10, resolution: 400, follow })) return;
+    for (const side of [-1, 1])
+      water.addDisturber({
+        position: () => {
+          const angle = model.rotation.y + (side * Math.PI) / 4;
+          return {
+            x: model.position.x + half * Math.sin(angle),
+            z: model.position.z + half * Math.cos(angle),
+          };
+        },
+        radius: 0.17 * scale,
+        get strength() {
+          const phase = 5.7 * travel + 1.3 * side + Math.sin(3.5 * travel + side);
+          return push * scale * (0.011 + 0.034 * Math.max(0, Math.sin(phase)));
+        },
+      });
+  }
+  enable();
+  onTier.add(enable);
+}
+
 export async function bank(
   scene: T.Scene,
   water: Pick<Water, "sample" | "heightAt" | "addWakeSource" | "addObstacle"> &
@@ -95,6 +141,8 @@ export async function bank(
   height: (x: number, z: number) => number,
   segments = 300,
   allowStone: (x: number, z: number) => boolean = () => true,
+  /** strength of the rings that leave rocks in the water, none by default */
+  reflect?: number,
 ) {
   const g = new T.PlaneGeometry(80, 80, segments, segments).rotateX(-Math.PI / 2);
   const p = g.attributes.position;
@@ -136,7 +184,10 @@ export async function bank(
     }
     g.computeVertexNormals();
     stones.part(g, [0x726363, 0x99847a, 0x726e70, 0xb49d89][Math.floor(rand() * 4)], x, y, z);
-    if (solid && y <= 0) water.addObstacle({ x, z, radius: radius * 0.96 });
+    if (!solid || y > 0) return;
+    const foot = { x, z, radius: radius * 0.96 };
+    if (reflect === undefined) water.addObstacle(foot);
+    else water.addObstacle({ ...foot, reflect });
   }
   for (let i = 0; i < 1300; i++) {
     const x = rand() * 36 - 18,

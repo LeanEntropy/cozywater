@@ -36,12 +36,14 @@
 
 ## Type Aliases
 
+- [AddObstacle](type-aliases/AddObstacle.md)
 - [Preset](type-aliases/Preset.md)
 - [PresetId](type-aliases/PresetId.md)
 - [PresetInput](type-aliases/PresetInput.md)
 - [ShoreLook](type-aliases/ShoreLook.md)
 - [ShoreSource](type-aliases/ShoreSource.md)
 - [Tier](type-aliases/Tier.md)
+- [WallObstacle](type-aliases/WallObstacle.md)
 
 ## Variables
 

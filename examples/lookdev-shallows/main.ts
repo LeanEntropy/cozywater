@@ -70,7 +70,7 @@ water.enableInteractive({
 // In probe mode compare one incident wave with the same geometry and no solver boundary.
 const rebound = params.has("probe") && params.has("rebound");
 if (!rebound || params.get("rebound") !== "control") {
-  for (const [x, z] of posts) water.addObstacle({ x, z, radius: 0.24 });
+  for (const [x, z] of posts) water.addObstacle({ x, z, radius: 0.24, reflect: 0.5 });
 }
 if (rebound) water.splash({ x: posts[1][0] - 1, z: posts[1][1] }, 0.45, 0.22);
 const buffer = new T.WebGLRenderTarget(1, 1, { stencilBuffer: true, type: T.HalfFloatType });

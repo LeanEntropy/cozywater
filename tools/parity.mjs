@@ -55,7 +55,12 @@ try {
   await page.goto(url.href);
   const data = await page.evaluate(() => window.parity());
   console.log(data);
+  const walls = await page.evaluate(() => window.walls());
+  console.log("Walls", walls);
   if (process.argv.includes("--webgpu")) {
+    const native = await page.evaluate(() => window.wallsGPU());
+    console.log("WebGPU walls", native);
+    walls.push(...native);
     const wakes = await page.evaluate(() => window.wakes());
     console.log("WebGPU wake field", wakes);
     for (const { name, peak, max, mean } of wakes) {
@@ -98,6 +103,16 @@ try {
   if (process.argv.includes("--seams")) await measureSeams(page, seams);
   if (process.argv.includes("--visible")) await photographSeams(page, url, seams);
   assert.deepEqual(issues, []);
+  // Water at solid walls, blocks excluded: height within 0.1 mm. CI's software renderer has a less
+  // exact sin and cos, off by up to 0.0002 where Vulkan allows 0.0005. That alone moves the water by
+  // up to 0.13% of its largest height; with exact ones in the same shader it is within 0.02 mm.
+  // The lapping's slope leaves out how strength changes between two objects, the waves' return how
+  // its envelope does.
+  for (const { name, height, slope, peak } of walls) {
+    assert(peak > (name === "calm lapping" ? 0.01 : 0.1), "Expected water at walls to move: " + name);
+    assert(height <= (ci ? 0.0015 * peak : 0.0001), "CPU / GLSL mismatch in wall height: " + name);
+    if (name !== "return") assert(slope <= 0.08, "CPU / GLSL mismatch in lapping slope");
+  }
   assert.equal(data.count, 4096);
   for (const [i, tolerance] of [0.0001, 0.005, 0.0001, 0.001].entries()) {
     assert(

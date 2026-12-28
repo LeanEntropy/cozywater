@@ -38,27 +38,7 @@
 
 ### addObstacle
 
-> `readonly` **addObstacle**: (`input`, `opts?`) => `object`
-
-#### Parameters
-
-| Parameter | Type |
-| ------ | ------ |
-| `input` | `Mesh`\<`BufferGeometry`\<`NormalBufferAttributes`, `BufferGeometryEventMap`\>, `Material`\<`MaterialEventMap`\> \| `Material`\<`MaterialEventMap`\>[], `Object3DEventMap`\> \| \{ `radius`: `number`; `x`: `number`; `z`: `number`; \} |
-| `opts?` | \{ `foam?`: `number`; \} |
-| `opts.foam?` | `number` |
-
-#### Returns
-
-`object`
-
-##### remove()
-
-> **remove**(): `void`
-
-###### Returns
-
-`void`
+> `readonly` **addObstacle**: [`AddObstacle`](../type-aliases/AddObstacle.md)
 
 ***
 

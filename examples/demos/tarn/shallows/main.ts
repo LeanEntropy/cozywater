@@ -145,7 +145,8 @@ water.setPreset({
 const { advance, raft } = crossing(scene, camera, water, pilings);
 // The raft meets the water exactly as it does on Dawn Tarn.
 ripplePatch(water, () => raft.position, [vesselOf(raft)]);
-if (!params.has("noPosts")) for (const [x, z] of pilings) water.addObstacle({ x, z, radius: 0.24 });
+if (!params.has("noPosts"))
+  for (const [x, z] of pilings) water.addObstacle({ x, z, radius: 0.24, reflect: 0.5 });
 const ray = new T.Raycaster();
 const plane = new T.Plane(new T.Vector3(0, 1, 0), 0);
 // Only a deliberate left click splashes, never a look drag.

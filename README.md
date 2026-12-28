@@ -60,6 +60,8 @@
 
 **🚣 Motion**
 - **Wakes** behind boats and boxes, with optional [interactive ripples](docs/interactive.md), splashes and bow waves on WebGL2 and WebGPU.
+- **Solid objects answer the waves.** Posts, rocks and blocks send out ripples that start in the object's shape and round out as they spread. Bigger waves make bigger ripples, still water makes none.
+- **Slow floating objects** can make soft bow ripples with the interactive ripple patch. See `bowRipples` in [the example props](examples/props.ts), used by [the floating box](examples/pond-floating-box/main.ts).
 - **Buoyancy:** `Floater` tilts and bobs objects on the same swell the shader draws.
 - **Currents:** height and flow queries on the CPU, so a log drifts with the river you see.
 
@@ -84,12 +86,13 @@ The flagship demos follow a rubber duck from a misty mountain tarn through glass
 | [![Pine Island](docs/media/demo-island.jpg)<br>Pine Island](https://leanentropy.github.io/cozywater/island/) | [![Duckling Cove](docs/media/demo-wade.jpg)<br>Duckling Cove](https://leanentropy.github.io/cozywater/demos/wade/) | [![Hello Water](docs/media/demo-hello-water.jpg)<br>Hello Water](https://leanentropy.github.io/cozywater/hello-water/) |
 |:---:|:---:|:---:|
 | [![The floating box](docs/media/demo-pond-floating-box.jpg)<br>The floating box](https://leanentropy.github.io/cozywater/pond-floating-box/) | [![Island shallows](docs/media/demo-lake-shore-sdf.jpg)<br>Island shallows](https://leanentropy.github.io/cozywater/lake-shore-sdf/) | [![Following the current](docs/media/demo-river.jpg)<br>Following the current](https://leanentropy.github.io/cozywater/river/) |
+| [![Hexa Block](docs/media/demo-walls.jpg)<br>Hexa Block](https://leanentropy.github.io/cozywater/walls/) | | |
 
 ## 📸 Examples
 
 <table>
   <tr>
-    <td width="50%"><a href="examples/pond-floating-box/main.ts"><img src="docs/media/pond.jpg" alt="A wooden crate floating on rippled green water with sun glints"></a><br><b>Floating box.</b> Four buoyancy probes tilt the crate. Its bobbing sends out faint rings and its drift leaves a short trail.</td>
+    <td width="50%"><a href="examples/pond-floating-box/main.ts"><img src="docs/media/pond.jpg" alt="A wooden crate floating on rippled green water with sun glints"></a><br><b>Floating box.</b> Four buoyancy probes tilt the crate. Soft ripples sweep back from its corners as it moves.</td>
     <td width="50%"><a href="examples/lake-shore-sdf/main.ts"><img src="docs/media/shore.jpg" alt="A sandy island in turquoise shallows with posts and a floating crate"></a><br><b>Island shallows.</b> Run-up, foam rings around posts and rocks, and wet sand drying.</td>
   </tr>
   <tr>
@@ -108,11 +111,29 @@ npm run dev
 
 ## 📦 Install
 
-> **0.1.0 is a preview and is not on npm yet.** Build the package from this repo for now: `npm pack --workspace cozywater`, then `npm install three ./cozywater-0.1.0.tgz`. See [Getting started](docs/getting-started.md).
+Cozywater is not on npm yet. Install the package from the GitHub release:
 
 ```sh
-npm install three cozywater   # once published
+npm install three@0.187.0 https://github.com/LeanEntropy/cozywater/releases/download/v0.4.0/cozywater-0.4.0.tgz
 ```
+
+Or build it from the release tag with Node 24:
+
+```sh
+git clone --depth 1 --branch v0.4.0 https://github.com/LeanEntropy/cozywater.git
+cd cozywater
+npm ci
+npm run build -w cozywater
+npm pack --workspace cozywater
+```
+
+This writes `cozywater-0.4.0.tgz` to the `cozywater` folder. Copy it into your game's folder and run there:
+
+```sh
+npm install three@0.187.0 ./cozywater-0.4.0.tgz
+```
+
+See [Getting started](docs/getting-started.md) for a first scene.
 
 `three` is a peer dependency (r187 or later, below r200).
 
@@ -141,8 +162,13 @@ Make something float:
 ```js
 import { Floater } from "cozywater";
 
-const float = new Floater(water, { points: "quad", radius: 0.5, tilt: 1 });
+const float = new Floater(water, { points: "quad", radius: 0.5, tilt: 1, ease: 0.22 });
 water.addWakeSource({ object: boat, footprint: "box", radius: 0.5, halfLength: 1 });
+
+// in the animation loop, before water.update(dt)
+float.update(boat.position, boat.rotation.y, dt);
+boat.position.y = float.y;
+boat.rotation.set(float.pitch, boat.rotation.y, float.roll, "YXZ");
 ```
 
 Add interactive ripples around the player (0.3.0)
@@ -152,6 +178,15 @@ if (water.enableInteractive({ size: 30, follow: () => boat.position })) {
   water.addDisturber({ position: () => boat.position, radius: 0.6, strength: 0.08 });
   water.splash(boat.position, 0.15, 0.4);
 }
+```
+
+Let waves lap at solid objects (`reflect` sets the strength, 0 to 1):
+
+```js
+water.addObstacle({ x: 2, z: 0, radius: 0.3, reflect: 0.5 }); // a round post or rock
+water.addObstacle({ x: -4, z: 1, halfWidth: 1, halfLength: 2, yaw: 0.4, reflect: 0.5 }); // a box
+const block = water.addObstacle({ x: 0, z: -8, outline: [[-3, -2], [3, -2], [0, 3]], reflect: 0.5 });
+block.remove(); // when it leaves the water
 ```
 
 Change the mood:
@@ -242,6 +277,7 @@ The full breakdown (surface, reflections, wake, draw calls, triangles, frame tim
 - [x] Live demo page
 - [x] Wind waves, travelling surf and re-forming ripples (0.3.3, 0.3.4)
 - [x] Tarn to Tide flagship demos (0.3.4)
+- [x] Ripples around solid objects and foam that the waves carry (0.4.0)
 
 ## 🛠️ Development
 

@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { checkGpu, checkVendor } from "../examples/hardware.ts";
 
 export const demos = ["pond-floating-box", "lake-shore-sdf", "river"];
 
 // Compare displayed sRGB samples, including tone mapping, at identical poses.
-export async function compareDemos(page, base, tier, out, rain = false) {
+export async function compareDemos(page, base, tier, out, rain = false, expected) {
   mkdirSync(out, { recursive: true });
   const rows = [];
   for (const name of demos) {
@@ -24,6 +25,7 @@ export async function compareDemos(page, base, tier, out, rain = false) {
           hour,
           renderer: backend,
         });
+        if (expected) url.searchParams.set("gpu", expected);
         if (rain) url.searchParams.set("rain", "");
         await page.goto(url.href);
         await page.waitForFunction(() => window.demo?.water.debugState().time >= 2);
@@ -50,10 +52,11 @@ export async function compareDemos(page, base, tier, out, rain = false) {
             samples,
           };
         });
-        assert.match(gpu, /NVIDIA.*T1200/i);
+        console.log(name, backend, gpu);
+        checkGpu(gpu, expected);
         assert.deepEqual(outer, [1920, 1080]);
         if (backend === "webgpu") {
-          assert.match(vendor, /nvidia/i);
+          checkVendor(vendor, gpu);
           assert.deepEqual({ state, samples }, reference);
         } else {
           assert.equal(vendor, undefined);

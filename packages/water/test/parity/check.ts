@@ -22,7 +22,8 @@ function parity() {
   const ext = gl.getExtension("WEBGL_debug_renderer_info");
   const gpu = ext && gl.getParameter(ext.UNMASKED_RENDERER_WEBGL);
   const required = new URLSearchParams(location.search).get("gpu");
-  if (required && !new RegExp(required, "i").test(gpu)) throw Error(`Unexpected GPU ${gpu}`);
+  if (required !== null && (!required || !new RegExp(required, "i").test(gpu)))
+    throw Error(`Unexpected GPU ${gpu}`);
   if (!gl.getExtension("EXT_color_buffer_float"))
     throw Error("Floating point color targets required");
 
@@ -231,6 +232,8 @@ function parity() {
 Object.assign(window, { parity });
 
 Object.assign(window, {
+  walls: async () => (await import("./walls.js")).walls(),
+  wallsGPU: async () => (await import("./wallsGPU.js")).wallsGPU(),
   shore: async () => (await import("./shore.js")).shore(),
   foam: async () => (await import("./foam.js")).foam(),
   wakes: async () => (await import("./wakes.js")).wakes(),

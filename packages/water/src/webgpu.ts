@@ -13,6 +13,7 @@ import * as T from "three";
 import type { NodeMaterial, WebGPURenderer } from "three/webgpu";
 import type { WaterBackend } from "./core/backend.js";
 import { foamCarry } from "./core/foamMap.js";
+import { type AddObstacle, obstacles } from "./core/outline.js";
 import {
   type PresetInput,
   presetWaves,
@@ -61,7 +62,7 @@ export class Water extends QuerySurface implements WaterBackend {
   private readonly sources;
   readonly addWakeSource: SceneTracker<WakeField>["addWakeSource"];
   private readonly contacts;
-  readonly addObstacle;
+  readonly addObstacle: AddObstacle;
   private readonly nodes;
   private readonly mirror;
   private environment: Partial<WaterEnv> = {};
@@ -90,7 +91,7 @@ export class Water extends QuerySurface implements WaterBackend {
     this.sources = sources;
     this.addWakeSource = sources.addWakeSource.bind(sources);
     this.contacts = createContacts(sim.bounds, { tShore: this.shore });
-    this.addObstacle = this.contacts.addObstacle;
+    this.addObstacle = obstacles(this.contacts.addObstacle, sim.walls);
     this.mirror = new PlanarMirror(host);
     this.nodes = surface(sim, this.contacts, this.mirror, sources.field, host.optics);
     this.mesh = new T.Mesh(surfaceGrid(sim.settings.grid), this.nodes.material);

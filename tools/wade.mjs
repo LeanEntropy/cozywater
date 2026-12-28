@@ -3,8 +3,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 import { preview } from "vite";
+import { checkGpu, checkVendor, expectedGpu } from "../examples/hardware.ts";
 import { gpuPasses, measure, waterPasses } from "./waterbench.mjs";
 
+const expected = expectedGpu(process.argv);
 const out = resolve(process.argv[2] ?? "examples/dist/wade-test");
 mkdirSync(out, { recursive: true });
 const profile = mkdtempSync(join(out, "chrome-"));
@@ -43,14 +45,15 @@ try {
     preview: { host: "127.0.0.1", port: 4801, strictPort: true },
   });
   console.log("preview PID", process.pid);
-  const url = "http://127.0.0.1:4801/demos/wade/?hardware&probe";
+  const url = `http://127.0.0.1:4801/demos/wade/?hardware&probe${expected ? `&gpu=${encodeURIComponent(expected)}` : ""}`;
   async function open(renderer, options = "") {
     await page.goto(`${url}&renderer=${renderer}${options}`);
     await page.waitForFunction(() => window.demo, null, { timeout: 20000 });
     const info = await page.evaluate(() => [demo.gpu, !!demo.renderer.backend?.isWebGPUBackend]);
     console.log(info);
-    assert.match(info[0], /NVIDIA.*T1200/);
+    checkGpu(info[0], expected);
     assert.equal(info[1], renderer === "webgpu");
+    return info[0];
   }
   async function shot(name) {
     await page.evaluate(
@@ -96,7 +99,7 @@ try {
       for (const tier of whole ? ["medium"] : ["medium", "low", "high"])
         for (const patch of ["off", "on"]) {
           const key = [renderer, tier, patch].join("-");
-          await open(renderer, `&tier=${tier}&patch=${patch}`);
+          const gpu = await open(renderer, `&tier=${tier}&patch=${patch}`);
           await page.waitForTimeout(1800);
           const state = await page.evaluate(() => {
             const { renderer } = demo;
@@ -133,7 +136,7 @@ try {
           });
           assert.equal(state.active, String(patch === "on"));
           assert.deepEqual(state.outer, [1920, 1080]);
-          if (renderer === "webgpu") assert.match(state.vendor, /nvidia/i);
+          if (renderer === "webgpu") checkVendor(state.vendor, gpu);
           const passes = await page.evaluate(
             whole ? measure : renderer === "webgpu" ? gpuPasses : waterPasses,
           );
