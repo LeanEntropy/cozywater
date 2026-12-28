@@ -28,6 +28,9 @@ export interface WakeSource {
   footprint?: "circle" | "box" | "texture";
   /** a fast boat's two ribbons of foam (core/foamTrail.ts) */
   foamTrail?: FoamTrail;
+  /** Where the bow points, for the foam. Default: the direction of travel. */
+  bowX?: number;
+  bowZ?: number;
 }
 
 /** slots kept for the raft and the swimmer, whatever else is on the water */
@@ -231,6 +234,10 @@ export class WakeState {
     if (own?.s.foamTrail)
       this.foam?.lay(this.trail.path, this.trail.clock, {
         halfWidth: own.s.halfWidth,
+        halfLength: own.s.halfLength,
+        bowX: own.s.bowX ?? own.s.dirX,
+        bowZ: own.s.bowZ ?? own.s.dirZ,
+        round: own.s.footprint === "circle",
         strength: own.s.strength * own.w,
         trail: own.s.foamTrail,
       });

@@ -50,7 +50,8 @@ const noise = (p: Point) => {
 const streaks = (place: Node<"vec4">, look: Node<"vec4">) =>
   Fn(() => {
     const force = look.x,
-      old = look.y,
+      old = look.y.max(0),
+      bow = look.y.negate().max(0),
       part = look.z;
     const p = vec2(place.w, place.z.mul(look.w).add(part.add(0.5).floor().mul(40))).toVar();
     const clumps = noise(p.mul(vec2(1.7, 2.8)).add(vec2(0, old.mul(1.6)))).toVar();
@@ -72,12 +73,17 @@ const streaks = (place: Node<"vec4">, look: Node<"vec4">) =>
       result.assign(vec3(smoothstep(0.1, 1.05, churn).mul(0.95), churn.min(1), old.oneMinus()));
     }).Else(() => {
       const across = place.z.abs();
-      const side = across.add(torn.mul(0.5)).max(0).toVar();
+      const side = across
+        .add(torn.mul(bow.mul(0.5).add(0.5)))
+        .max(0)
+        .toVar();
       const edge = smoothstep(0.8, 1, across).oneMinus().toVar();
       const holes = smoothstep(0.32, 0.8, old).mul(
         smoothstep(0.25, 0.7, flecks.mul(0.6).add(clumps.mul(0.4))),
       );
+      const broken = bow.mul(smoothstep(0.4, 0.66, flecks.mul(0.6).add(fine.mul(0.4))));
       const left = holes
+        .max(broken)
         .mul(-0.9)
         .add(1)
         .mul(smoothstep(0.34, 0.97, old).oneMinus())

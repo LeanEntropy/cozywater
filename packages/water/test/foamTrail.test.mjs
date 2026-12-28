@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { Texture } from "three";
 import { test } from "vitest";
-import { FOAM_CORNERS, FOAM_ROWS } from "../src/core/foamTrail.ts";
+import { FOAM_CORNERS, FOAM_ROWS, waterline } from "../src/core/foamTrail.ts";
 import { SourceTracker } from "../src/core/sources.ts";
 import { WakeState } from "../src/core/wakeState.ts";
 
@@ -89,8 +89,10 @@ test("the lifetime sets how long the trail is", () => {
     [{ lifetime: 1 }, 1],
     [{ lifetime: 5 }, 5],
   ]) {
-    const list = boat(options).sail(8, 6);
-    const [a, b] = [list[0], list.at(-1)].map((r) => (r.sides[0][0] + r.sides[1][0]) / 2);
+    const { sail, at } = boat(options);
+    const list = sail(8, 6);
+    const a = at.x,
+      b = (list.at(-1).sides[0][0] + list.at(-1).sides[1][0]) / 2;
     assert(Math.abs(a - b - 6 * seconds) < 0.5, `Expected ${6 * seconds} m, got ${a - b}`);
     assert(list.every((r) => r.age <= 1));
   }
@@ -111,6 +113,74 @@ test("foam thins out as the boat stops, and none is left a lifetime later", () =
     },
   );
   assert.equal(most(sail(2.5, 0)), 0);
+});
+
+/** The ribbons seen from the boat: metres ahead of its middle and to its side, and half widths. */
+function alongside({ water, at }, yaw = at.heading) {
+  const { look } = water.field.foam;
+  return rows(water).flatMap(({ sides }, row) =>
+    sides.map(([x, z], k) => {
+      const c = 4 * (row * FOAM_CORNERS + 2 * k);
+      const [dx, dz] = [x - at.x, z - at.z];
+      return {
+        k,
+        ahead: dx * Math.cos(yaw) + dz * Math.sin(yaw),
+        aside: dz * Math.cos(yaw) - dx * Math.sin(yaw),
+        foam: look[c],
+        half: look[c + 3],
+      };
+    }),
+  );
+}
+
+test("foam starts at the bow as a thin line on the hull and widens to the stern", () => {
+  for (const [bend, seconds] of [
+    [0, 0],
+    [1 / 3, 1],
+    [-1 / 3, 1],
+    [1 / 2, 6],
+  ]) {
+    const b = boat();
+    b.sail(4, 6);
+    b.sail(seconds, 6, bend);
+    for (const side of [0, 1]) {
+      const line = alongside(b).filter((p) => p.k === side);
+      assert(Math.abs(line[0].ahead - 1.9) < 1e-3, "Expected the line to start at the bow tip");
+      assert(Math.abs(line[0].aside) < 0.05 && line[0].half < 0.05);
+      // Rows run from the bow back. In a circle the oldest ones come round to the front again. The
+      // last piece before the stern is left out: there the ribbon already follows the path, and in
+      // a tight turn the stern swings away from its inner side.
+      const hull = line.slice(
+        0,
+        line.findIndex((p) => p.ahead < -0.9),
+      );
+      assert(hull.length > 15 && hull.every((p) => p.ahead < 1.901));
+      for (const [i, p] of hull.entries()) {
+        const outline = 0.72 * waterline(p.ahead / 1.9, false);
+        // The line covers the edge of the hull, or lies close to it where the ribbon leaves.
+        const gap = Math.abs(p.aside) - p.half - outline;
+        assert(gap < 0.02, `Expected foam at the hull, ${gap} m off at ${p.ahead}`);
+        assert(p.foam > 0.9 && (side ? 1 : -1) * p.aside > 0);
+        if (i) assert(p.half > hull[i - 1].half - 1e-6, "Expected the line to widen");
+      }
+    }
+  }
+});
+
+test("the bow line follows the speed and the way the boat goes", () => {
+  const bow = (b, yaw) => alongside(b, yaw).filter((p) => p.ahead > 0.3);
+  const slow = boat();
+  slow.sail(6, 1.8);
+  assert.equal(Math.max(0, ...bow(slow).map((p) => p.foam)), 0);
+  const some = boat({ strength: 0.5 });
+  some.sail(6, 3);
+  const force = Math.max(...bow(some).map((p) => p.foam));
+  assert(force > 0.1 && force < 0.35, `Expected some foam, got ${force}`);
+  // In reverse the stern leads, so the bow leaves no line.
+  const back = boat();
+  back.config.pose = () => ({ x: back.at.x, z: 0, yaw: -Math.PI / 2, vx: 6, vz: 0 });
+  back.sail(4, 6);
+  assert.equal(bow(back, 0).length, 0);
 });
 
 test("ribbons stay whole in tight turns and through a figure eight", () => {

@@ -30,7 +30,7 @@ water.setPreset({
   calmRange: 0,
   swell: 0,
   windWaves: 0,
-  wakeFoam: 0.1,
+  wakeFoam: 0,
   deep: "#0a5670",
   shallow: "#2fa596",
   reflection: 0.35,

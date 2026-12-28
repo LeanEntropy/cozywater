@@ -22,9 +22,9 @@ export interface Source {
   halfLength?: number;
   strength?: number;
   reserved?: boolean;
-  /** Two ribbons of white foam behind a fast boat, one from each side, and churned water behind the
-   * engine. `true` uses the defaults of {@link FoamTrailOptions}. The trail keeps a reserved slot.
-   * One source at a time can have it: a second one throws. Default false. */
+  /** Two ribbons of white foam along a fast boat, one on each side from the bow on, and churned
+   * water behind the engine. `true` uses the defaults of {@link FoamTrailOptions}. The trail keeps
+   * a reserved slot. One source at a time can have it: a second one throws. Default false. */
   foamTrail?: boolean | FoamTrailOptions;
 }
 type Flow = (x: number, z: number) => { x: number; z: number };
@@ -167,7 +167,9 @@ export class SourceTracker<Field extends WakeState> {
         dirZ: moving ? vz / speed : hull ? -cos : 1,
         strength: p.strength ?? c.strength ?? 1,
         reserved: hull || !!c.reserved || !!entry.foam,
-        ...(entry.foam ? { foamTrail: entry.foam } : {}),
+        ...(entry.foam
+          ? { foamTrail: entry.foam, ...(p.yaw !== undefined ? { bowX: sin, bowZ: cos } : {}) }
+          : {}),
         halfWidth: r,
         halfLength: c.halfLength ?? r,
         footprint: hull ? "texture" : c.footprint === "box" ? "box" : "circle",

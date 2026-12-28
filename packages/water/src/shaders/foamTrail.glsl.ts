@@ -3,7 +3,7 @@
 
 export const FOAM_TRAIL_VERTEX = /* glsl */ `
 attribute vec4 place;  // x, z, across, way
-attribute vec4 look;   // foam, age, part, half the width (m)
+attribute vec4 look;   // foam, age (below 0 towards the bow), part, half the width (m)
 uniform vec4 uWindow;  // centre x, centre z, size
 varying vec4 vPlace;
 varying vec4 vLook;
@@ -29,7 +29,7 @@ float noise(vec2 p) {
              mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 void main() {
-  float force = vLook.x, old = vLook.y;
+  float force = vLook.x, old = max(vLook.y, 0.0), bow = max(-vLook.y, 0.0);
   // Metres along and across, so the foam breaks up into round flecks. It lies still on the water,
   // and boils a little as it ages.
   vec2 p = vec2(vPlace.w, vPlace.z * vLook.w + 40.0 * floor(vLook.z + 0.5));
@@ -44,11 +44,13 @@ void main() {
     gl_FragColor = vec4(vec3(0.95 * smoothstep(0.1, 1.05, churn), min(churn, 1.0), 1.0 - old) * force, 1.0);
     return;
   }
-  float side = max(abs(vPlace.z) + 0.5 * torn, 0.0);
+  float side = max(abs(vPlace.z) + (0.5 + 0.5 * bow) * torn, 0.0);
   float edge = smoothstep(1.0, 0.8, abs(vPlace.z));
   // A crisp white core in pale, ragged foam. Before a second is over it dims and holes open, and
   // soon only flecks are left.
   float holes = smoothstep(0.32, 0.8, old) * smoothstep(0.25, 0.7, 0.6 * flecks + 0.4 * clumps);
+  // The thin line at the bow is broken too.
+  holes = max(holes, bow * smoothstep(0.4, 0.66, 0.6 * flecks + 0.4 * fine));
   float left = (1.0 - 0.9 * holes) * (1.0 - smoothstep(0.34, 0.97, old));
   float white = smoothstep(0.12, 0.85, exp(-(5.5 + 8.0 * old) * side * side) * (1.0 + 0.6 * torn) * left);
   // A thin second line peels off to the outside.
