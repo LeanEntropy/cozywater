@@ -271,6 +271,7 @@ The full breakdown (surface, reflections, wake, draw calls, triangles, frame tim
 - [x] Live demo page
 - [x] Wind waves, travelling surf and re-forming ripples (0.3.3, 0.3.4)
 - [x] Tarn to Tide flagship demos (0.3.4)
+- [x] Ripples around solid objects and foam that the waves carry (0.4.0)
 
 ## 🛠️ Development
 
