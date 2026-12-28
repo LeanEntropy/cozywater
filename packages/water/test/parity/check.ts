@@ -236,6 +236,7 @@ Object.assign(window, {
   wallsGPU: async () => (await import("./wallsGPU.js")).wallsGPU(),
   shore: async () => (await import("./shore.js")).shore(),
   foam: async () => (await import("./foam.js")).foam(),
+  foamTrail: async () => (await import("./foamTrail.js")).foamTrail(),
   wakes: async () => (await import("./wakes.js")).wakes(),
   transmission: async () => (await import("./transmission.js")).transmission(),
   seams: async (backend: "webgl2" | "webgpu", folder: string | null) =>

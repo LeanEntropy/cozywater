@@ -1,4 +1,5 @@
 import * as T from "three";
+import { type FoamTrail, type FoamTrailOptions, resolveFoamTrail } from "./foamTrail.js";
 import type { WakeSource, WakeState } from "./wakeState.js";
 
 export interface Pose {
@@ -21,13 +22,22 @@ export interface Source {
   halfLength?: number;
   strength?: number;
   reserved?: boolean;
+  /** Two ribbons of white foam behind a fast boat, one from each side, and churned water behind the
+   * engine. `true` uses the defaults of {@link FoamTrailOptions}. The trail keeps a reserved slot.
+   * One source at a time can have it: a second one throws. Default false. */
+  foamTrail?: boolean | FoamTrailOptions;
 }
 type Flow = (x: number, z: number) => { x: number; z: number };
 export class SourceTracker<Field extends WakeState> {
   readonly field: Field;
   private readonly entries = new Map<
     string,
-    { config: Source; last?: Pose | undefined; waves?: T.Vector4[] | undefined }
+    {
+      config: Source;
+      foam?: FoamTrail | undefined;
+      last?: Pose | undefined;
+      waves?: T.Vector4[] | undefined;
+    }
   >();
   private serial = 0;
   private time: number | undefined;
@@ -41,19 +51,25 @@ export class SourceTracker<Field extends WakeState> {
     const id = config.id ?? `source-${++this.serial}`;
     if (!config.pose && !config.object) throw Error("Wake source needs an object or pose");
     if (this.entries.has(id)) throw Error("Duplicate wake source");
+    const foam = config.foamTrail
+      ? resolveFoamTrail(config.foamTrail === true ? true : config.foamTrail)
+      : undefined;
+    if (foam && this.field.foam) throw Error("One wake source with a foam trail is supported");
     if (config.footprint instanceof T.Texture) {
       if (this.hull || !config.span || config.span <= 0)
         throw Error("One textured hull with a positive span is supported");
       this.hull = id;
       this.field.setFootprint(config.footprint);
     }
-    const entry = { config };
+    const entry = { config, foam };
     this.entries.set(id, entry);
+    if (foam) this.field.askFoam(true);
     this.time = undefined;
     return {
       remove: () => {
         if (this.entries.get(id) !== entry) return;
         this.entries.delete(id);
+        if (foam) this.field.askFoam(false);
         if (this.hull === id) {
           this.hull = undefined;
           this.field.setFootprint(this.fallback);
@@ -65,11 +81,14 @@ export class SourceTracker<Field extends WakeState> {
   }
   update(x: number, z: number, t: number, flow: Flow) {
     const dt = t - (this.time ?? t);
-    const prev = this.hull ? this.entries.get(this.hull)?.last : undefined;
+    const tracked = this.hull ? this.entries.get(this.hull) : undefined;
+    const prev = tracked?.last;
+    // Metres per second a textured hull can do before a step counts as a teleport.
+    const fastest = tracked?.foam ? 40 : 12;
     const jump =
       dt < 0 ||
       dt > 0.5 ||
-      !!(prev && Math.hypot(x - prev.x, z - prev.z) > Math.max(0.001, dt * 12));
+      !!(prev && Math.hypot(x - prev.x, z - prev.z) > Math.max(0.001, dt * fastest));
     if (
       !jump &&
       dt === 0 &&
@@ -147,7 +166,8 @@ export class SourceTracker<Field extends WakeState> {
         dirX: moving ? vx / speed : hull ? -sin : 0,
         dirZ: moving ? vz / speed : hull ? -cos : 1,
         strength: p.strength ?? c.strength ?? 1,
-        reserved: hull || !!c.reserved,
+        reserved: hull || !!c.reserved || !!entry.foam,
+        ...(entry.foam ? { foamTrail: entry.foam } : {}),
         halfWidth: r,
         halfLength: c.halfLength ?? r,
         footprint: hull ? "texture" : c.footprint === "box" ? "box" : "circle",

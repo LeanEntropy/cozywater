@@ -31,6 +31,7 @@ import {
   Vector2,
   Vector3,
   Vector4,
+  type WebGPURenderer,
 } from "three/webgpu";
 import { lampInputs } from "../core/lamps.js";
 import {
@@ -47,6 +48,7 @@ import { MAP_DEPTH_RANGE } from "../core/waterMap.js";
 import { bedTexture, DEFAULT_BED } from "../webgl2/bed.js";
 import { makeRippleTexture } from "../webgl2/textures.js";
 import type { WaterEnv } from "../webgl2/waterMaterial.js";
+import { FoamTrailMap } from "./foamTrail.js";
 import type { InteractiveField } from "./interactive.js";
 import { lapFine, lapFoam } from "./lapping.js";
 import type { PlanarMirror } from "./reflection.js";
@@ -159,6 +161,7 @@ export function surface(
   const full = uniform(1);
   let patch: InteractiveField | undefined;
   let walls: WallNodes | undefined;
+  let trail: FoamTrailMap | undefined;
   const position = Fn(() => {
     const depth = sample(initial).r.mul(MAP_DEPTH_RANGE);
     const amp = swell.mul(smoothstep(fade.mul(0.1875), fade, depth));
@@ -379,7 +382,8 @@ export function surface(
       host.wake === false
         ? vec4(0)
         : wakeUV.sub(0.5).abs().lessThan(0.5).all().select(wakeMap.sample(wakeUV), vec4(0));
-    let wk = field.rgb;
+    const ribbon = trail?.read(p).toVar();
+    let wk: Node<"vec3"> = ribbon ? vec3(field.xy, field.z.mul(ribbon.z.oneMinus())) : field.rgb;
     let facingWake = wk.xy.dot(V.xz.mul(3.2).sub(L.xz.mul(2)));
     let glint: Node<"float"> = float(0);
     let focusGain: Node<"float"> = float(1);
@@ -753,6 +757,18 @@ export function surface(
       );
       lively = mix(lively, vec3(0.93, 1, 1).mul(lapLight), laps.y.mul(foamy));
     }
+    if (ribbon) {
+      const shown = smoothstep(70, 170, eye.length())
+        .oneMinus()
+        .mul(host.shore?.foam === false ? 0 : 1);
+      const lit = bodyLight.rgb
+        .mul(0.95)
+        .add(sun.rgb.mul(L.y.max(0)).mul(0.22).mul(mapped.a))
+        .dot(vec3(0.2126, 0.7152, 0.0722));
+      const pale = mix(shallow.rgb, vec3(0.8, 1, 1), 0.45).mul(lit);
+      lively = mix(lively, pale, ribbon.y.mul(shown).mul(0.62));
+      lively = mix(lively, vec3(0.96, 1, 1).mul(lit), ribbon.x.mul(shown).mul(0.94));
+    }
     return vec4(
       mix(
         mix(lively, tornLight, torn.x.div(film.max(1e-4))),
@@ -773,6 +789,15 @@ export function surface(
     build();
   }
   let wallVersion = sim.walls.version;
+  /** Like the walls, the foam trail is compiled in only while a source asks for it. */
+  function drawFoamTrail(renderer: WebGPURenderer) {
+    if (field.foam !== trail?.geometry.ribbons) {
+      trail?.dispose();
+      trail = field.foam && new FoamTrailMap(field.foam);
+      build();
+    }
+    trail?.render(renderer);
+  }
   function build() {
     material.positionNode = position();
     material.fragmentNode = fragment();
@@ -856,12 +881,14 @@ export function surface(
     shore,
     material,
     setPatch,
+    drawFoamTrail,
     /** Spacing of the surface grid (grid.ts surfaceGrid). */
     setGrid(geometry: { userData: Record<string, unknown> }) {
       grid.value.fromArray(geometry.userData.spacing as [number, number]);
     },
     update,
     dispose() {
+      trail?.dispose();
       bands.dispose();
       ripple.value.dispose();
       bed.value.dispose();

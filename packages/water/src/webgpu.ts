@@ -34,6 +34,7 @@ import { addLace } from "./webgl2/textures.js";
 import type { WaterEnv } from "./webgl2/waterMaterial.js";
 
 export { Floater } from "./buoyancy.js";
+export type { FoamTrailOptions } from "./core/foamTrail.js";
 export * from "./core/presets.js";
 export type { ShoreOptions } from "./core/simulation.js";
 export type { WaterEnv };
@@ -227,6 +228,7 @@ export class Water extends QuerySurface implements WaterBackend {
         return { x: v.flowX, z: v.flowZ };
       });
       this.sources.field.render(this.host.renderer, focus.x, focus.z, sim.time);
+      this.nodes.drawFoamTrail(this.host.renderer);
     }
   }
   /** Composite the water sheet over illuminated terrain before fog. */

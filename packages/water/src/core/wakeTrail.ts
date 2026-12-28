@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { type Travel, travelled } from "./foamTrail.js";
 import type { WakeSource } from "./wakeState.js";
 
 /** uploaded path points (the raft): newest first, the live position at 0. */
@@ -23,7 +24,7 @@ const REVERSAL_COS = -0.5;
 /** More than 45 degrees between a point's heading and its segment is an abrupt corner. */
 const CORNER_COS = Math.SQRT1_2;
 
-interface Point {
+export interface TrailPoint extends Travel {
   x: number;
   z: number;
   /** clock at the time */
@@ -50,12 +51,15 @@ export class WakeTrail {
     uTrailN: { value: 0 },
     uTrailHull: { value: new THREE.Vector4(3, 3, 0, 0) },
   };
-  private trail: Point[] = [];
+  private trail: TrailPoint[] = [];
   /** the hull at the last step, with the heading it last had steerage on */
-  private live: Point | undefined;
+  private live: TrailPoint | undefined;
   private steered = false;
   private trailId: string | null = null;
-  private clock = 0;
+  /** seconds counted by step() */
+  clock = 0;
+  /** the points of the last step, newest first */
+  path: readonly TrailPoint[] = [];
 
   advect(x: number, z: number): void {
     for (const p of this.live ? [this.live, ...this.trail] : this.trail) {
@@ -71,11 +75,13 @@ export class WakeTrail {
 
   step(slots: readonly { s: WakeSource; w: number }[], dt: number): void {
     this.clock += dt;
-    const slot = slots.findIndex((e) => e.s.reserved && e.s.id);
+    let slot = slots.findIndex((e) => e.s.foamTrail && e.s.id);
+    if (slot < 0) slot = slots.findIndex((e) => e.s.reserved && e.s.id);
     const own = slots[slot];
     if (!own) {
       this.clear();
       this.trailId = null;
+      this.path = [];
       this.inputs.uTrailN.value = 0;
       return;
     }
@@ -84,17 +90,18 @@ export class WakeTrail {
       this.clear();
       this.trailId = s.id as string;
     }
-    const live = this.record(s);
+    const live = this.record(s, dt);
     const path = [live];
     // (skip a stored sample the hull is still sitting on: a zero-length first segment)
     for (const p of this.trail)
       if (path.length > 1 || p.cusp || Math.hypot(p.x - s.x, p.z - s.z) >= 0.05) path.push(p);
+    this.path = path;
     this.upload(path, s);
     this.inputs.uTrailHull.value.set(s.halfLength, s.halfWidth, s.strength * own.w, slot);
   }
 
   /** Store the hull's position when it is due. Returns the live point. */
-  private record(s: WakeSource): Point {
+  private record(s: WakeSource, dt: number): TrailPoint {
     const speed = Math.abs(s.speed);
     const anchor = this.trail.find((p) => p.anchor);
     const moved = anchor ? Math.hypot(s.x - anchor.x, s.z - anchor.z) : Number.POSITIVE_INFINITY;
@@ -103,7 +110,8 @@ export class WakeTrail {
     const { trail, live: old, steered } = this;
     if (speed >= STEERAGE) this.steered = true;
     const { dx, dz } = old && speed < STEERAGE ? old : { dx: s.dirX, dz: s.dirZ };
-    const live = { x: s.x, z: s.z, t: this.clock, speed, dx, dz, anchor: false };
+    const at = { x: s.x, z: s.z, t: this.clock, speed, dx, dz };
+    const live = { ...at, ...travelled(old, at, dt), anchor: false };
     this.live = live;
     if (old && steered && dx * old.dx + dz * old.dz < REVERSAL_COS) {
       // The wake fades out at the turning point, because the speed there is 0. A leg too short
@@ -111,7 +119,10 @@ export class WakeTrail {
       const cusp = { ...old, speed: 0, anchor: false, cusp: true };
       if (trail[0] && Math.hypot(old.x - trail[0].x, old.z - trail[0].z) < BEND_M) trail.shift();
       if (!trail[0]?.cusp) trail.unshift(cusp);
-      trail.unshift({ ...cusp, dx, dz });
+      trail.unshift({ ...cusp, dx, dz, pace: 0 });
+      live.pace = 0;
+      // Changing gear is not a bend.
+      live.turned = old.turned;
     }
     const last = trail[0];
     const gap = last ? Math.hypot(s.x - last.x, s.z - last.z) : Number.POSITIVE_INFINITY;
@@ -128,7 +139,7 @@ export class WakeTrail {
     return live;
   }
 
-  private upload(path: readonly Point[], s: WakeSource) {
+  private upload(path: readonly TrailPoint[], s: WakeSource) {
     const { uTrail, uTrailN, uBounds } = this.inputs;
     let minX = s.x,
       maxX = s.x,
@@ -175,7 +186,7 @@ export class WakeTrail {
 
 /** Bends take their time and speed from the anchors around them, by distance. Without this an
  * abrupt stop in a turn squeezes the whole change of speed into the last short stretch. */
-function spread(path: readonly Point[]): Point[] {
+function spread(path: readonly TrailPoint[]): TrailPoint[] {
   const out = [...path];
   let from = 0;
   path.forEach((b, i) => {
@@ -200,7 +211,7 @@ function spread(path: readonly Point[]): Point[] {
 /** Per point: xy points back along the path, square to the point's dividing plane, with length
  * 1 + sample index (for the bow mask and the tail fade). zw is the curvature felt there, the
  * strongest turn to either side. */
-function layAxes(path: readonly Point[], axes: readonly THREE.Vector4[], gap: number) {
+function layAxes(path: readonly TrailPoint[], axes: readonly THREE.Vector4[], gap: number) {
   const segments = path.map((p, i) => {
     const next = path[i + 1];
     if (!next) return { x: 0, z: 0, length: 0 };

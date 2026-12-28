@@ -42,6 +42,7 @@ import { makeFoamTexture, makeRippleTexture } from "./textures.js";
 
 // Keep shader constants after texture initialization for deterministic host bundles.
 
+import { FOAM_TRAIL_GLSL } from "../shaders/foamTrail.glsl.js";
 import { LAP_FOAM_GLSL } from "../shaders/lapping.glsl.js";
 import { MAP_SAMPLE_GLSL, SWELL_GLSL, WIND_WAVES_GLSL } from "../shaders/surface.glsl.js";
 import { WALLS_GLSL } from "../shaders/walls.glsl.js";
@@ -247,6 +248,9 @@ ${WALLS_GLSL}
 #ifdef CW_WALLS
 ${LAP_FOAM_GLSL}
 #endif
+#ifdef CW_FOAM_TRAIL
+${FOAM_TRAIL_GLSL}
+#endif
 varying vec3 vWorld;
 varying vec4 vRefl;
 varying vec3 vSwellN;
@@ -439,6 +443,10 @@ void main() {
   vec4 field = wake(vWorld.xz)*wakeGain;
 #endif
   vec3 wk=field.rgb;
+#ifdef CW_FOAM_TRAIL
+  vec3 ribbon=foamTrail(vWorld.xz);
+  wk.z*=1.-ribbon.b;
+#endif
   // Grazing flanks catch more skylight, opposite flanks face the bed.
   float facingWake=dot(wk.xy,V.xz*3.2-L.xz*2.);
 
@@ -764,6 +772,16 @@ void main() {
   water = mix(water, lapLight * mix(uShallow, vec3(0.8, 1.0, 1.0), 0.65), 0.85 * laps.x);
   water = mix(water, lapLight * vec3(0.93, 1.0, 1.0), laps.y);
 #endif
+#ifdef CW_FOAM_TRAIL
+#ifdef CW_CONTROLS
+  ribbon.xy*=cwFoam.z;
+#endif
+  ribbon.xy*=foamFar;
+  float ribbonLight = dot(uBodyLight * 0.95 + uSunColor * max(L.y, 0.0) * 0.22 * sunVis,
+    vec3(0.2126, 0.7152, 0.0722));
+  water = mix(water, ribbonLight * mix(uShallow, vec3(0.8, 1.0, 1.0), 0.45) * a, 0.62 * ribbon.y);
+  water = mix(water, ribbonLight * vec3(0.96, 1.0, 1.0) * a, 0.94 * ribbon.x);
+#endif
   // Where the sheet thins over the sand only the foam itself stays opaque.
   float film=1.;
 #ifdef CW_SAND
@@ -899,6 +917,8 @@ vec3 airLight(vec3 fog,vec3 viewDir,vec3 lightDir){return fog;}`,
         uWakeGlow: { value: 0 },
         tWake: { value: null },
         uWakeRect: { value: new THREE.Vector4(0, 0, 64, 0) },
+        tFoamTrail: { value: null },
+        uFoamTrail: { value: new THREE.Vector4(0, 0, 64, 0) },
       },
     });
     this.rippleTex = ripple;
@@ -980,6 +1000,20 @@ vec3 airLight(vec3 fog,vec3 viewDir,vec3 lightDir){return fog;}`,
     if ((CW_WALLS ?? 0) === spans.length && (CW_WALL_EDGES ?? 0) === edges.length) return;
     if (spans.length)
       Object.assign(defines, { CW_WALLS: spans.length, CW_WALL_EDGES: edges.length });
+    this.defines = defines;
+    this.needsUpdate = true;
+  }
+  /** the foam trail's map (undefined: none, and nothing of it is compiled). */
+  setFoamTrail(map?: {
+    target: { texture: THREE.Texture };
+    geometry: { window: THREE.Vector4 };
+  }): void {
+    const { CW_FOAM_TRAIL, ...defines } = this.defines;
+    if (map) {
+      this.u<THREE.Texture | null>("tFoamTrail").value = map.target.texture;
+      this.u<THREE.Vector4>("uFoamTrail").value = map.geometry.window;
+      Object.assign(defines, { CW_FOAM_TRAIL: 1 });
+    } else if (!CW_FOAM_TRAIL) return;
     this.defines = defines;
     this.needsUpdate = true;
   }

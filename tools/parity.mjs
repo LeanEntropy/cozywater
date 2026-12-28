@@ -67,6 +67,11 @@ try {
       assert(name === "clear" ? peak === 0 && max === 0 : peak > 0.1);
       assert(max <= 0.002 && mean < 0.00001, "Wake mismatch in " + name);
     }
+    const trails = await page.evaluate(() => window.foamTrail());
+    console.log("WebGPU foam trail", trails);
+    // 8-bit levels, the second renderer against the first.
+    for (const { name, peak, max } of trails)
+      assert(peak > 50 && max <= 2, "Foam trail mismatch in " + name);
     const carried = await page.evaluate(() => window.foam());
     console.log("WebGPU carried foam", carried);
     assert(carried.peak[0] > 0.5 && carried.peak[1] > 0.1, "Expected carried foam");

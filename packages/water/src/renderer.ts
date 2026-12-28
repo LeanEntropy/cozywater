@@ -6,60 +6,26 @@ import {
   PatchInputs,
   type WaterPoint,
 } from "./core/interactive.js";
-import { type AddObstacle, obstacles, type WallSet } from "./core/outline.js";
+import { type AddObstacle, obstacles } from "./core/outline.js";
 import type { WaterLook } from "./core/params.js";
 import { type Tier, tiers } from "./core/presets.js";
 import { WaterQueries } from "./core/queries.js";
 import { QuerySurface } from "./core/querySurface.js";
-import type { MapRect } from "./core/waterMap.js";
+import type { RenderOptions, SurfaceSettings } from "./renderOptions.js";
 import { applyBed, DEFAULT_BED, makeBedUniforms } from "./webgl2/bed.js";
 import { addDepthFoam } from "./webgl2/depthFoam.js";
+import { drawFoamTrail, type FoamTrailMap } from "./webgl2/foamTrail.js";
 import { surfaceGrid } from "./webgl2/grid.js";
 import { extendShader, type WaterHook } from "./webgl2/hooks.js";
 import { InteractiveField } from "./webgl2/interactive.js";
 import { PlanarReflection } from "./webgl2/reflection.js";
 import type { WakeSources } from "./webgl2/sources.js";
-import type { createShore } from "./webgl2/swash.js";
 
 export { Floater } from "./core/floater.js";
 export { WaterQueries } from "./core/queries.js";
 export { WakeSources } from "./webgl2/sources.js";
 
 import { type WaterEnv, WaterMaterial } from "./webgl2/waterMaterial.js";
-
-export interface RenderOptions {
-  walls?: WallSet;
-  bounds: MapRect;
-  shore: ReturnType<typeof createShore>;
-  map: Promise<ReturnType<typeof decodeBake>>;
-  queries?: WaterQueries;
-  fogChunk?: string;
-  reflection: {
-    width: number;
-    layers: number[];
-    detailLayer?: number;
-    onBegin?(): void;
-    onEnd?(): void;
-  };
-  sources: WakeSources;
-  depthFoam: () => boolean;
-  controls: { wakeGain: T.IUniform<number>; showWake: T.IUniform<boolean> };
-}
-interface SurfaceSettings {
-  full: boolean;
-  period: number;
-  forcing?: { strength: number; frequency: number };
-  reach: number;
-  shelf: number;
-  swell: number;
-  /** Wind waves: significant amplitude (m), wind direction, bank shelter. Absent: none. */
-  wind?: { amp: number; dirDeg: number; shelter: number };
-  waves: number;
-  depthTint: T.Color;
-  absorption: number;
-  /** Surf cycles from the host's simulation (absent: integrated here from the forcing). */
-  cycles?: number;
-}
 
 export class WaterRenderer extends QuerySurface {
   protected field: InteractiveField | undefined;
@@ -75,6 +41,7 @@ export class WaterRenderer extends QuerySurface {
   readonly reflection: PlanarReflection;
   readonly ready: Promise<void>;
   private readonly releaseDepth: () => void;
+  private foamTrail: FoamTrailMap | undefined;
   private lastTime = -Infinity;
   private cycles = 0;
   protected readonly options: RenderOptions;
@@ -268,6 +235,8 @@ export class WaterRenderer extends QuerySurface {
     const field = options.sources.field;
     if (passes.field) field.render(renderer, x, z, t);
     mesh.material.setWakeField(passes.field ? field.target.texture : null, field.rect);
+    const foam = passes.field ? field.foam : undefined;
+    this.foamTrail = drawFoamTrail(renderer, foam, this.foamTrail, mesh.material);
     if (!reflected) scene.updateMatrixWorld();
     mesh.updateMatrixWorld();
     const update = scene.matrixWorldAutoUpdate;
@@ -280,6 +249,7 @@ export class WaterRenderer extends QuerySurface {
   }
   dispose() {
     if (this.disposed) return;
+    this.foamTrail?.dispose();
     this.disableInteractive();
     this.disposed = true;
     this.maps?.dispose();

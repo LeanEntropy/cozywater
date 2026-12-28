@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { FoamRibbons, type FoamTrail } from "./foamTrail.js";
 import { WakeTrail } from "./wakeTrail.js";
 
 export { MAX_TRAIL, TRAIL_LIFE_S } from "./wakeTrail.js";
@@ -25,6 +26,8 @@ export interface WakeSource {
   /** the raft and the swimmer: always get one of the RESERVED_WAKE_SLOTS */
   reserved?: boolean;
   footprint?: "circle" | "box" | "texture";
+  /** a fast boat's two ribbons of foam (core/foamTrail.ts) */
+  foamTrail?: FoamTrail;
 }
 
 /** slots kept for the raft and the swimmer, whatever else is on the water */
@@ -130,6 +133,15 @@ export class WakeState {
     this.trail.clear();
   }
 
+  /** The ribbons, while a source has a foam trail. */
+  foam: FoamRibbons | undefined;
+  private ribbons: FoamRibbons | undefined;
+  /** Hands out the same ribbons again, so a source can be replaced without a new shader. */
+  askFoam(on: boolean): void {
+    if (on) this.ribbons ??= new FoamRibbons();
+    this.foam = on ? this.ribbons : undefined;
+  }
+
   packPlanes(): void {
     this.trail.packPlanes();
   }
@@ -215,6 +227,14 @@ export class WakeState {
     }
     this.drawn = slots.map((e) => ({ id: e.s.id, strength: e.s.strength * e.w }));
     this.trail.step(slots, Number.isFinite(dt) ? Math.max(0, dt) : 0);
+    const own = slots.find((e) => e.s.foamTrail);
+    if (own?.s.foamTrail)
+      this.foam?.lay(this.trail.path, this.trail.clock, {
+        halfWidth: own.s.halfWidth,
+        strength: own.s.strength * own.w,
+        trail: own.s.foamTrail,
+      });
+    else this.foam?.clear();
   }
 
   setFootprint(texture: THREE.Texture) {
