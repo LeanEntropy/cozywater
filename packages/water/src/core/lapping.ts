@@ -84,7 +84,13 @@ export interface LapSea {
   back: number;
 }
 /** What waves of a size (significant amplitude, m) make at an object. No waves, no lapping. */
-export function lapSea(radius: number, reflect: number, round: boolean, sea: number, life = 1): LapSea {
+export function lapSea(
+  radius: number,
+  reflect: number,
+  round: boolean,
+  sea: number,
+  life = 1,
+): LapSea {
   const grow = 1 - Math.exp(-sea / LAP_SEA[0]);
   const wide = 1 - Math.exp(-((sea / LAP_SEA[1]) ** 2));
   const turn = round ? 0 : MathUtils.smoothstep(sea, LAP_TURN[0], LAP_TURN[1]);

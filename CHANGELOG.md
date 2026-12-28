@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.2 (2026-12-28)
 
+- Ripples round boxes and outlines now fade sooner and closer to the object, about one ring at a time. New: `ringLife` on `addObstacle`, 0.1 to 1, sets how long each ring lives and how far it gets. It defaults to 0.35 for boxes and outlines. `ringLife: 1` brings back the rings of 0.4.1. Round posts and rocks look as before and take the setting too. The Hexa Block example has controls for it.
 - The foam trail of a fast boat now starts at the tip of the bow, on WebGL2 and WebGPU. A thin, slightly broken line of foam follows each side of the hull and widens into the ribbon behind the boat. It uses the speeds and strength of the trail, and `halfLength` now sets where it starts. Behind the stern the trail is unchanged.
 
 ## 0.4.1 (2026-12-28)
