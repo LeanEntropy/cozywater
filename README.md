@@ -111,26 +111,24 @@ npm run dev
 
 ## 📦 Install
 
-Cozywater is not on npm yet. Install the package from the GitHub release:
-
 ```sh
-npm install three@0.187.0 https://github.com/LeanEntropy/cozywater/releases/download/v0.4.2/cozywater-0.4.2.tgz
+npm install cozywater three
 ```
 
-Or build it from the release tag with Node 24:
+The same package is attached to every [GitHub release](https://github.com/LeanEntropy/cozywater/releases). To build it from the release tag, use Node 24:
 
 ```sh
-git clone --depth 1 --branch v0.4.2 https://github.com/LeanEntropy/cozywater.git
+git clone --depth 1 --branch v0.4.3 https://github.com/LeanEntropy/cozywater.git
 cd cozywater
 npm ci
 npm run build -w cozywater
 npm pack --workspace cozywater
 ```
 
-This writes `cozywater-0.4.2.tgz` to the `cozywater` folder. Copy it into your game's folder and run there:
+This writes `cozywater-0.4.3.tgz` to the `cozywater` folder. Copy it into your game's folder and run there:
 
 ```sh
-npm install three@0.187.0 ./cozywater-0.4.2.tgz
+npm install three ./cozywater-0.4.3.tgz
 ```
 
 See [Getting started](docs/getting-started.md) for a first scene.
@@ -279,7 +277,7 @@ The full breakdown (surface, reflections, wake, draw calls, triangles, frame tim
 - [x] Wakes, buoyancy and flow queries
 - [x] Host lighting and time-of-day sync
 - [x] Objects visible below the surface in clear water
-- [ ] npm release
+- [x] npm release (0.4.3)
 - [x] WebGPU backend with TSL (0.2.0)
 - [x] Interactive water near the player on WebGL2 and WebGPU (0.3.0)
 - [x] Live demo page

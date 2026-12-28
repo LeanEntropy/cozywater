@@ -1,7 +1,22 @@
 {
   "name": "cozywater",
-  "version": "0.4.2",
-  "description": "WebGL2 water, shore waves and buoyancy for three.js",
+  "version": "0.4.3",
+  "description": "Stylized water for three.js on WebGL2 and WebGPU: shore waves, foam, boat wakes, buoyancy and rivers",
+  "keywords": [
+    "three",
+    "threejs",
+    "three.js",
+    "water",
+    "ocean",
+    "webgl",
+    "webgpu",
+    "tsl",
+    "shader",
+    "buoyancy",
+    "gamedev"
+  ],
+  "homepage": "https://leanentropy.github.io/cozywater/",
+  "bugs": "https://github.com/LeanEntropy/cozywater/issues",
   "license": "MIT",
   "repository": {
     "type": "git",

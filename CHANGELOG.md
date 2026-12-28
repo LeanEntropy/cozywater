@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.3 (2026-12-28)
+
+- Cozywater is on npm: `npm install cozywater three`. The code is the same as in 0.4.2.
+
 ## 0.4.2 (2026-12-28)
 
 - Ripples round boxes and outlines now fade sooner and closer to the object, about one ring at a time. New: `ringLife` on `addObstacle`, 0.1 to 1, sets how long each ring lives and how far it gets. It defaults to 0.35 for boxes and outlines. `ringLife: 1` brings back the rings of 0.4.1. Round posts and rocks look as before and take the setting too. The Hexa Block example has controls for it.
