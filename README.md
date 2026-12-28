@@ -111,11 +111,23 @@ npm run dev
 
 ## 📦 Install
 
-> **0.1.0 is a preview and is not on npm yet.** Build the package from this repo for now: `npm pack --workspace cozywater`, then `npm install three ./cozywater-0.1.0.tgz`. See [Getting started](docs/getting-started.md).
+Cozywater is not on npm yet. Build the package from the release tag with Node 24:
 
 ```sh
-npm install three cozywater   # once published
+git clone --depth 1 --branch v0.4.0 https://github.com/LeanEntropy/cozywater.git
+cd cozywater
+npm ci
+npm run build -w cozywater
+npm pack --workspace cozywater
 ```
+
+This writes `cozywater-0.4.0.tgz` to the `cozywater` folder. Copy it into your game's folder and run there:
+
+```sh
+npm install three@0.187.0 ./cozywater-0.4.0.tgz
+```
+
+See [Getting started](docs/getting-started.md) for a first scene.
 
 `three` is a peer dependency (r187 or later, below r200).
 

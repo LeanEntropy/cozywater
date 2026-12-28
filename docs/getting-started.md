@@ -14,10 +14,10 @@ Try changing `calm: 0.72` to `calm: 0.3` in [the pond](../examples/pond-floating
 
 ## Use the local package in another app
 
-This checkout targets 0.1.0. To use it before publication, build first and run `npm pack --workspace cozywater` at the root. Copy the resulting archive into your app and run the following there.
+CozyWater is not on npm yet, so build the package yourself. After the build above, run `npm pack --workspace cozywater` at the root. It writes `cozywater-0.4.0.tgz` there. Copy the archive into your app and run the following in the app.
 
 ```sh
-npm install three@0.187.0 ./cozywater-0.1.0.tgz
+npm install three@0.187.0 ./cozywater-0.4.0.tgz
 ```
 
 The package ships ES modules and declarations. TypeScript users can install matching `@types/three` as a dev dependency. Keep one copy of three.js in the bundle. In linked workspaces, [the examples](../tools/examples.mjs) use Vite's `resolve.dedupe` for this. Two copies break light and texture type checks.
