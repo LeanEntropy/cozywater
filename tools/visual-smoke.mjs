@@ -244,9 +244,12 @@ async function smoke(page, issues) {
       );
       assert.equal(contact, tier === "High", `${name} ${tier} contact foam`);
     }
-    // The boat sets out from rest. Look at it once it is fast and has a trail of about 10 m.
+    // The boat sets out from rest. Look at it once it is fast and has a trail: 5 s in.
     if (name === "boat")
-      await page.waitForFunction(() => window.demo.water.sources.field.foam.rows > 25);
+      await page.waitForFunction(() => {
+        const { water } = window.demo;
+        return water.debugState().time > 5 && water.sources.field.foam.rows > 25;
+      });
     await page.getByText("Pause", { exact: true }).click();
     const stats = await page.evaluate(pixels);
     console.log(name, state.gpu, state.cold, state.frameRun, state.passes, stats);
