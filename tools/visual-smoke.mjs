@@ -248,9 +248,13 @@ async function smoke(page, issues) {
     const stats = await page.evaluate(pixels);
     console.log(name, state.gpu, state.cold, state.frameRun, state.passes, stats);
     assert.deepEqual(issues, []);
-    assert(stats.error === 0 && stats.deviation > 5 && stats.water > 1000 && stats.foam > 0);
+    assert(stats.error === 0 && stats.deviation > 5 && stats.water > 1000);
+    // The pond box makes soft ripples without foam, so only the shore scenes must show some.
     if (name !== "pond-floating-box")
-      assert(stats.sheet > 0 && stats.shallow > 0 && stats.deep > 0, JSON.stringify(stats));
+      assert(
+        stats.foam > 0 && stats.sheet > 0 && stats.shallow > 0 && stats.deep > 0,
+        JSON.stringify(stats),
+      );
     if (name === "lake-shore-sdf") {
       const samples = await page.evaluate(matchedDepths);
       console.log("Matched bed and opaque geometry", samples);
