@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { checkGpu, checkVendor } from "../examples/hardware.ts";
 
-export const demos = ["pond-floating-box", "lake-shore-sdf", "river"];
+export const demos = ["pond-floating-box", "lake-shore-sdf", "river", "boat"];
 
 // Compare displayed sRGB samples, including tone mapping, at identical poses.
 export async function compareDemos(page, base, tier, out, rain = false, expected) {

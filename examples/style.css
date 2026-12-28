@@ -123,7 +123,8 @@ body.clean header,
 body.clean footer {
   display: none;
 }
-.clock {
+.clock,
+.setting {
   display: flex;
   gap: 6px;
   align-items: center;
@@ -134,4 +135,10 @@ body.clean footer {
 .wade button[aria-pressed="true"] {
   background: #ffedbb;
   color: #203a3f;
+}
+.setting input[type="range"] {
+  width: 80px;
+}
+.setting output {
+  min-width: 3.3em;
 }
