@@ -14,7 +14,13 @@ Try changing `calm: 0.72` to `calm: 0.3` in [the pond](../examples/pond-floating
 
 ## Use the local package in another app
 
-CozyWater is not on npm yet, so build the package yourself. After the build above, run `npm pack --workspace cozywater` at the root. It writes `cozywater-0.4.0.tgz` there. Copy the archive into your app and run the following in the app.
+CozyWater is not on npm yet. Install the package from the GitHub release:
+
+```sh
+npm install three@0.187.0 https://github.com/LeanEntropy/cozywater/releases/download/v0.4.0/cozywater-0.4.0.tgz
+```
+
+Or build it yourself. After the build above, run `npm pack --workspace cozywater` at the root. It writes `cozywater-0.4.0.tgz` there. Copy the archive into your app and run the following in the app.
 
 ```sh
 npm install three@0.187.0 ./cozywater-0.4.0.tgz

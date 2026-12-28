@@ -111,7 +111,13 @@ npm run dev
 
 ## 📦 Install
 
-Cozywater is not on npm yet. Build the package from the release tag with Node 24:
+Cozywater is not on npm yet. Install the package from the GitHub release:
+
+```sh
+npm install three@0.187.0 https://github.com/LeanEntropy/cozywater/releases/download/v0.4.0/cozywater-0.4.0.tgz
+```
+
+Or build it from the release tag with Node 24:
 
 ```sh
 git clone --depth 1 --branch v0.4.0 https://github.com/LeanEntropy/cozywater.git
