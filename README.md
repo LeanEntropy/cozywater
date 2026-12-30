@@ -47,6 +47,7 @@
 - **Wet sand** darkens where the water reached and dries between sets.
 - **Never in lockstep.** Every stretch of shore has its own timing, wave sets and broken crests, so the whole beach never breaks at once.
 - **Foam rings** form around rocks, posts and anything floating.
+- **Tides, locks and floods.** `water.setLevel(1.2, { over: 20 })` raises the water smoothly, and everything that floats goes with it.
 
 **🌊 Surface**
 - Four presets, `pond`, `lake`, `river` and `sea`, with smooth blending between them.

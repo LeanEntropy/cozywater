@@ -17,6 +17,7 @@ import {
   quality,
   type Tier,
 } from "./core/presets.js";
+import { type LoadedMaps, type SetLevel, ShoreMaps } from "./core/shoreMaps.js";
 import { type HostOptions, mappedFlow, Simulation } from "./core/simulation.js";
 
 export type { ShoreOptions } from "./core/simulation.js";
@@ -25,11 +26,13 @@ import type { WaterBody } from "./core/waterAt.js";
 import { MAP_DEPTH_RANGE } from "./core/waterMap.js";
 import { WaterRenderer } from "./renderer.js";
 import { FoamMap } from "./webgl2/foamMap.js";
-import { inject, type WaterHook } from "./webgl2/hooks.js";
+import type { WaterHook } from "./webgl2/hooks.js";
 import { BodyLayers } from "./webgl2/layers.js";
+import { LevelMaps } from "./webgl2/levelMaps.js";
 import { sceneLighting } from "./webgl2/lighting.js";
 import { SceneSources } from "./webgl2/sceneSources.js";
 import { createShore } from "./webgl2/swash.js";
+import { terrainChunk } from "./webgl2/terrainChunk.js";
 import { addLace } from "./webgl2/textures.js";
 import type { WaterEnv } from "./webgl2/waterMaterial.js";
 
@@ -63,9 +66,14 @@ export class Water extends WaterRenderer implements WaterBackend {
 
   private readonly layers: BodyLayers;
   private readonly sources: SceneSources;
-  private mapVersion = 0;
+  private readonly shoreMaps: ShoreMaps;
+  private levelMaps?: LevelMaps;
+  /** Moves the still water to another height (m), over `over` seconds of water time or at once.
+   * Resolves on arrival or when a later call takes over. Needs a heightmap or mesh shore. */
+  readonly setLevel: SetLevel;
+  /** Reads the ground, flow and shade again after an edit. The old shore stays until it is done. */
+  readonly rebake: () => Promise<void>;
   private wallVersion = 0;
-  private activeDensity: number;
   private shoreWhite = 0;
   private environment: Partial<WaterEnv>;
   private tier: Tier;
@@ -95,7 +103,9 @@ export class Water extends WaterRenderer implements WaterBackend {
     this.simulation = simulation;
     this.sources = sources;
     this.layers = new BodyLayers(this.mesh, queries, bounds);
-    this.activeDensity = q.density;
+    const owner = { ready: () => this.ready, disposed: () => this.disposed, show: this.show };
+    this.shoreMaps = new ShoreMaps(simulation, owner);
+    ({ setLevel: this.setLevel, rebake: this.rebake } = this.shoreMaps);
     this.look = look;
     this.settings = q;
     this.environment = host.environment === "auto" ? {} : (host.environment ?? {});
@@ -125,6 +135,10 @@ export class Water extends WaterRenderer implements WaterBackend {
     this.resize(q);
     scene.add(this.mesh);
   }
+  /** Height (m) of the still water in the current frame. */
+  get level() {
+    return this.simulation.level;
+  }
   override addBody(body: WaterBody) {
     // A body without its own wind shares the weather of the base water.
     const wind = () => this.simulation.wind;
@@ -144,35 +158,29 @@ export class Water extends WaterRenderer implements WaterBackend {
    * Existing water remains visible while the replacement field bakes. */
   async setQuality(tier: Tier | Partial<QualitySettings>) {
     const q = quality(tier, this.settings);
-    const version = ++this.mapVersion;
     if (this.disposed) throw Error("Water disposed");
     if (typeof tier === "string") this.tier = tier;
     Object.assign(this.settings, q);
     this.resize(q);
-    const source = this.host.shore?.source;
-    if (
-      this.activeDensity === q.density ||
-      (source && ("sdf" in source || ("resolution" in source && source.resolution !== undefined)))
-    )
-      return;
-    await this.ready;
-    if (this.disposed || version !== this.mapVersion) return;
+    await this.shoreMaps.refit();
+  }
+  private readonly show = (next: LoadedMaps) => {
     const { bounds, shore } = this.options;
-    const next = await this.simulation.load();
-    if (this.disposed || version !== this.mapVersion) {
-      next.dispose();
-      return;
-    }
     const previous = this.maps;
     this.maps = next;
-    this.activeDensity = q.density;
     shore.shoreUniforms.tShore.value = next.shore;
     this.queries.clear();
-    this.queries.install(next, bounds);
+    this.queries.install(next, bounds, this.simulation.moving);
     this.layers.reinstall();
     this.mesh.material.setMap(next.tex, bounds);
     this.foamMap?.clock.reset();
     previous?.dispose();
+  };
+  private followLevel({ moving, level } = this.simulation) {
+    if (!moving || !this.maps) return;
+    this.mesh.material.level = this.reflection.level = level;
+    this.levelMaps ??= new LevelMaps(this.mesh.material.uniforms, moving);
+    this.levelMaps.update(this.host.renderer, this.maps.tex);
   }
   private resize(q: QualitySettings) {
     const mirror = this.host.reflection || {};
@@ -243,7 +251,7 @@ export class Water extends WaterRenderer implements WaterBackend {
       s.amplitude / 0.35,
     );
     this.film.value.set(
-      this.host.level ?? 0,
+      this.simulation.level,
       shore.swash === false || shore.swash?.lace === false || shore.foam === false ? 0 : 1,
       s.crowding,
       shore.ramp?.sheet ? 1 : 0,
@@ -282,6 +290,7 @@ export class Water extends WaterRenderer implements WaterBackend {
     const { renderer, scene, camera, reflection, wake } = this.host;
     camera.updateWorldMatrix(true, false);
     const { x, z } = camera.position;
+    this.followLevel();
     for (const lamp of this.lamps) lamp.update();
     const { walls } = this.simulation;
     if (this.wallVersion !== walls.version) {
@@ -297,7 +306,7 @@ export class Water extends WaterRenderer implements WaterBackend {
     super.setLighting({ ...sceneLighting(scene), ...this.environment }, this.shoreWhite);
     this.field?.update(renderer, dt);
     this.layers.update();
-    this.options.shore.contacts.updateContacts(x, z, this.activeDensity, () => {});
+    this.options.shore.contacts.updateContacts(x, z, this.shoreMaps.stamp, () => {});
     const focus = wake === false ? camera.position : this.sources.focus(camera.position);
     if (wake !== false)
       this.sources.update(focus.x, focus.z, this.simulation.time, (a, b) => {
@@ -318,18 +327,7 @@ export class Water extends WaterRenderer implements WaterBackend {
   /** Prepend these definitions, then call cwSwashVertex(position) in the
    * vertex shader and cwSwashFragment(litRGB) before fog in the fragment. */
   terrainSwashChunk() {
-    const shader = {
-      vertexShader: "void cwSwashVertex(vec3 transformed){\n#include <begin_vertex>\n}",
-      fragmentShader:
-        "void cwSwashFragment(inout vec3 outgoingLight){\n#include <opaque_fragment>\n}",
-      uniforms: {},
-    } as T.WebGLProgramParametersWithUniforms;
-    this.options.shore.bankFilm(shader, true);
-    return {
-      uniforms: shader.uniforms,
-      vertex: inject(shader.vertexShader, "#include <begin_vertex>", ""),
-      fragment: `#define CW_CONTROLS 1\n${inject(shader.fragmentShader, "#include <opaque_fragment>", "")}\n#undef shorePoint\n`,
-    };
+    return terrainChunk(this.options.shore);
   }
   applySwash(material: T.Material) {
     if (this.cleanup.has(material)) return;
@@ -374,6 +372,8 @@ export class Water extends WaterRenderer implements WaterBackend {
     this.disableInteractive();
     this.layers.dispose();
     this.foamMap?.dispose();
+    this.levelMaps?.dispose();
+    this.shoreMaps.dispose();
     super.dispose();
   }
 }

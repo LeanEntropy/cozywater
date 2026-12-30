@@ -47,7 +47,7 @@ export function terrainFilm(
   function film(input: RGBA, map?: Texture) {
     return Fn(() => {
       const result = input.toVar();
-      const h = positionWorld.y.sub(host.level ?? 0);
+      const h = positionWorld.y.sub(bands.level);
       const eye = cameraPosition.sub(positionWorld);
       const face = dFdx(positionWorld).cross(dFdy(positionWorld));
       const flatness = smoothstep(0.82, 0.995, face.y.abs().div(face.length().max(1e-10)));

@@ -22,8 +22,10 @@ import {
   type Tier,
 } from "./core/presets.js";
 import { QuerySurface } from "./core/querySurface.js";
+import { type LoadedMaps, type SetLevel, ShoreMaps } from "./core/shoreMaps.js";
 import { type HostOptions, Simulation } from "./core/simulation.js";
 import { SceneTracker } from "./core/sources.js";
+import { LevelMaps } from "./tsl/levelMaps.js";
 import { PlanarMirror } from "./tsl/reflection.js";
 import { surface } from "./tsl/surface.js";
 import { WakeField } from "./tsl/wakeField.js";
@@ -36,6 +38,7 @@ import type { WaterEnv } from "./webgl2/waterMaterial.js";
 export { Floater } from "./buoyancy.js";
 export type { FoamTrailOptions } from "./core/foamTrail.js";
 export * from "./core/presets.js";
+export type { LevelOptions, SetLevel } from "./core/shoreMaps.js";
 export type { ShoreOptions } from "./core/simulation.js";
 export type { WaterEnv };
 export interface WaterOptions extends HostOptions {
@@ -68,13 +71,19 @@ export class Water extends QuerySurface implements WaterBackend {
   private readonly mirror;
   private environment: Partial<WaterEnv> = {};
   private readonly shore = { value: null as T.DataTexture | null };
+  private readonly shoreMaps: ShoreMaps;
+  private levelMaps: LevelMaps | undefined;
+  /** Moves the still water to another height (m), over `over` seconds of water time or at once.
+   * Resolves on arrival or when a later call takes over. Needs a heightmap or mesh shore. */
+  readonly setLevel: SetLevel;
+  /** Reads the ground, flow and shade again after an edit. The old shore stays until it is done. */
+  readonly rebake: () => Promise<void>;
   private maps?: Awaited<ReturnType<Simulation["load"]>>;
   private disposed = false;
   private version = 0;
   private field: InteractiveField | undefined;
   private foamMap: FoamField | undefined;
   private tier: Tier;
-  private density = 0;
   private shoreWhite = 0;
 
   constructor(private readonly host: WaterOptions) {
@@ -100,25 +109,33 @@ export class Water extends QuerySurface implements WaterBackend {
     this.mesh.visible = false;
     this.mesh.renderOrder = 1;
     host.scene.add(this.mesh);
-    this.ready = this.install();
+    this.ready = sim.load().then((maps) => (this.disposed ? maps.dispose() : this.show(maps)));
+    const owner = { ready: () => this.ready, disposed: () => this.disposed, show: this.show };
+    this.shoreMaps = new ShoreMaps(sim, owner);
+    ({ setLevel: this.setLevel, rebake: this.rebake } = this.shoreMaps);
   }
-  private async install() {
-    const { settings, bounds } = this.simulation;
-    const density = settings.density;
-    const maps = await this.simulation.load();
-    if (this.disposed || density !== settings.density) {
-      maps.dispose();
-      return;
-    }
+  /** Height (m) of the still water in the current frame. */
+  get level() {
+    return this.simulation.level;
+  }
+  private readonly show = (maps: LoadedMaps) => {
     this.queries.clear();
-    this.queries.install(maps, bounds);
+    this.queries.install(maps, this.simulation.bounds, this.simulation.moving);
     this.shore.value = maps.shore;
     this.nodes.map.value = maps.tex;
     this.nodes.shore.value = maps.shore;
     this.foamMap?.clock.reset();
-    this.density = density;
     this.maps?.dispose();
     this.maps = maps;
+  };
+  private followLevel({ moving } = this.simulation) {
+    if (!moving || !this.maps) return;
+    this.levelMaps ??= new LevelMaps(moving);
+    const live = this.levelMaps.update(this.host.renderer, this.maps.tex);
+    if (!live) return;
+    this.nodes.map.value = live.depth;
+    this.nodes.shore.value = live.shore;
+    this.shore.value = live.shore as unknown as T.DataTexture;
   }
   async setQuality(tier: Tier | Partial<QualitySettings>) {
     if (this.disposed) throw Error("Water disposed");
@@ -134,10 +151,7 @@ export class Water extends QuerySurface implements WaterBackend {
       this.mesh.geometry = surfaceGrid(q.grid);
       this.nodes.setGrid(this.mesh.geometry);
     }
-    const source = this.host.shore?.source;
-    if (source && ("sdf" in source || ("resolution" in source && source.resolution !== undefined)))
-      return;
-    if (this.density !== q.density) await this.install();
+    await this.shoreMaps.refit();
   }
   /** Replacing the patch clears moving bodies and pending splashes.
    * Returns false when disabled by the Low tier default. */
@@ -211,15 +225,16 @@ export class Water extends QuerySurface implements WaterBackend {
     const { x, z } = camera.position;
     this.mesh.position.set(x, 0, z);
     this.mesh.visible = true;
+    this.followLevel();
     this.nodes.update({ ...sceneLighting(scene), ...this.environment }, this.shoreWhite);
     this.carryFoam(dt);
-    this.nodes.planar.value = this.mirror.render(this.mesh, sim.settings) ? 1 : 0;
+    this.nodes.planar.value = this.mirror.render(this.mesh, sim.settings, sim.level) ? 1 : 0;
     this.contacts.setFoam(
       this.look.shore.rings,
       this.look.shore.streaks,
       presetWaves(this.look, sim.time).strength,
     );
-    this.contacts.updateContacts(x, z, this.density, () => {});
+    this.contacts.updateContacts(x, z, this.shoreMaps.stamp, () => {});
     this.field?.update(this.host.renderer, dt);
     if (wake !== false) {
       const focus = this.sources.focus(camera.position);
@@ -251,7 +266,7 @@ export class Water extends QuerySurface implements WaterBackend {
       quality: { ...this.simulation.settings },
       sources: this.sources.field.drawn,
       trail: this.sources.field.trailCount,
-      level: this.host.level ?? 0,
+      level: this.level,
     };
   }
   dispose() {
@@ -268,6 +283,8 @@ export class Water extends QuerySurface implements WaterBackend {
     this.sources.dispose();
     this.contacts.dispose();
     this.maps?.dispose();
+    this.levelMaps?.dispose();
+    this.shoreMaps.dispose();
     this.queries.clear();
   }
 }

@@ -66,6 +66,7 @@ export class BodyLayers {
   private readonly queries: WaterQueries;
   private readonly layers = new Map<string, Layer>();
   private readonly rect: MapRect;
+  private readonly skyOnly = { value: 0 };
   private source: string;
   constructor(mesh: T.Mesh<T.BufferGeometry, WaterMaterial>, queries: WaterQueries, rect: MapRect) {
     this.root = mesh;
@@ -121,8 +122,6 @@ export class BodyLayers {
         uFlowOn: { value: 0 },
         // The carried foam map follows the shore of the base water only.
         foamRect: { value: new T.Vector4(0, 0, 1, 0) },
-        // A different height cannot reuse the base plane's projection.
-        ...(b.level !== base.level ? { uReflSource: { value: 0 } } : {}),
       },
     });
     const mesh = new T.Mesh(this.root.geometry, mat);
@@ -202,8 +201,12 @@ export class BodyLayers {
     for (const layer of this.layers.values()) apply(layer.mesh.material);
   }
   update() {
+    const base = this.root.material;
     for (const { mesh, body } of this.layers.values()) {
       const mat = mesh.material;
+      // A different height cannot reuse the base plane's projection.
+      const mirror = body.level === base.level ? base.uniforms.uReflSource : this.skyOnly;
+      if (mirror) mat.uniforms.uReflSource = mirror;
       if (mat.defines !== this.root.material.defines) {
         mat.defines = this.root.material.defines;
         mat.needsUpdate = true;

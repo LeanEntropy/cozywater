@@ -54,8 +54,10 @@ export function createContacts(
     const length = bake ? 1.55 : 1.55 * streaks;
     const reach = (r + Math.max(2, length)) * scale;
     if (!bake && (cx < -reach || cz < -reach || cx > size + reach || cz > size + reach)) return;
-    const image = shoreUniforms.tShore.value?.image;
-    if (!image) return;
+    const shore = shoreUniforms.tShore.value;
+    if (!shore) return;
+    // The live map of a moving level names the baked one it was made from.
+    const { image } = (shore.userData?.shore as T.DataTexture | undefined) ?? shore;
     const depth = (dx: number, dz: number) =>
       shoreAt(
         image.data as Uint8Array,

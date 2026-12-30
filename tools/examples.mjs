@@ -13,6 +13,7 @@ const input = [
   "demos/tarn/shallows",
   "demos/tarn/beach",
   "lookdev-shallows",
+  "tide",
   "walls",
   "boat",
 ].map((name) => resolve("examples", name, "index.html"));

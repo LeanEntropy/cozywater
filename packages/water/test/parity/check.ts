@@ -238,6 +238,7 @@ Object.assign(window, {
   foam: async () => (await import("./foam.js")).foam(),
   foamTrail: async () => (await import("./foamTrail.js")).foamTrail(),
   wakes: async () => (await import("./wakes.js")).wakes(),
+  level: async (webgpu: boolean) => (await import("./level.js")).level(webgpu),
   transmission: async () => (await import("./transmission.js")).transmission(),
   seams: async (backend: "webgl2" | "webgpu", folder: string | null) =>
     (await import("./seams.js")).seams(backend, folder),

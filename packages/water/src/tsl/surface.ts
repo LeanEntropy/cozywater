@@ -92,7 +92,7 @@ export function surface(
     ripple = texture(makeRippleTexture()),
     bed = texture(bedTexture());
   const rect = new Vector4(b.x0, b.z0, 1 / b.sizeX, 1 / b.sizeZ);
-  const level = host.level ?? 0;
+  const { level } = bands;
   const clock = uniform(0),
     swell = uniform(0),
     fade = uniform(1);

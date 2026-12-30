@@ -19,6 +19,7 @@ export {
   windWaveHeight,
 } from "./core/params.js";
 export * from "./core/presets.js";
+export type { LevelOptions, SetLevel } from "./core/shoreMaps.js";
 export type { WaterBody, WaterSample } from "./core/waterAt.js";
 export type { MapRect } from "./core/waterMap.js";
 export { WakeSources, WaterQueries, WaterRenderer } from "./renderer.js";

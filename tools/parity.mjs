@@ -100,6 +100,15 @@ try {
       if (metres !== 1.5) assert.equal(weight, metres < 1.5 ? 255 : 0);
     }
   }
+  for (const webgpu of process.argv.includes("--webgpu") ? [false, true] : [false]) {
+    const moved = await page.evaluate((webgpu) => window.level(webgpu), webgpu);
+    console.log("Moving level", webgpu ? "WebGPU" : "WebGL2", moved);
+    assert(moved.some(({ blend }) => blend > 0.2 && blend < 0.8), "Expected blended levels");
+    assert(moved.at(-1).level === 0.33, "Expected the water to arrive");
+    // Half floats: 2 mm of depth, 1.6 cm of distance.
+    for (const { depth, shore } of moved)
+      assert(depth <= 0.005 && shore <= 0.02, "CPU / GPU mismatch in the maps of a moving level");
+  }
   const seams = {
     backends: process.argv.includes("--webgpu") ? ["webgl2", "webgpu"] : ["webgl2"],
     out: out && resolve(out),

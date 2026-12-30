@@ -78,26 +78,48 @@ export interface DistanceJob {
   density: number;
   /** Signed depth (m) of every sample. Places the waterline between the samples. */
   depth?: Float32Array<ArrayBuffer>;
+  /** Return the finished field (shoreField, 4 bytes a sample) instead of the distance alone. */
+  field?: boolean;
 }
-export function distanceJob({ mask, width, density, depth }: DistanceJob) {
-  return shoreDistance(mask, width, 1 / density, depth);
+export function distanceJob({ mask, width, density, depth, field }: DistanceJob) {
+  const distance = shoreDistance(mask, width, 1 / density, depth);
+  return field ? shoreField(distance, width, density) : distance;
+}
+/** Runs one job at a time in a worker that stays alive. */
+export async function runJob(job: DistanceJob, worker: Worker) {
+  const count = job.mask.length;
+  const result = await new Promise<Uint8Array>((resolve, reject) => {
+    worker.onmessage = (event) => resolve(event.data);
+    worker.onerror = (event) => reject(Error(event.message));
+    worker.onmessageerror = () => reject(Error("Unreadable distance field"));
+    worker.postMessage(job, [job.mask.buffer, ...(job.depth ? [job.depth.buffer] : [])]);
+  });
+  if (!(result instanceof Uint8Array) || ![count, job.field && 4 * count].includes(result.length))
+    throw Error("Invalid distance field");
+  return result;
 }
 async function transform(job: DistanceJob, worker?: Worker) {
   if (!worker) return distanceJob(job);
   try {
-    const count = job.mask.length;
-    const result = await new Promise<Uint8Array>((resolve, reject) => {
-      worker.onmessage = (event) => resolve(event.data);
-      worker.onerror = (event) => reject(Error(event.message));
-      worker.onmessageerror = () => reject(Error("Unreadable distance field"));
-      worker.postMessage(job, [job.mask.buffer, ...(job.depth ? [job.depth.buffer] : [])]);
-    });
-    if (!(result instanceof Uint8Array) || result.length !== count)
-      throw Error("Invalid distance field");
-    return result;
+    return await runJob(job, worker);
   } finally {
     worker.terminate();
   }
+}
+
+/** Samples per metre that a source is baked at when the quality asks for `density`. */
+export function densityOf(source: ShoreSource | undefined, rect: MapRect, density: number) {
+  if (source && "sdf" in source) return source.width / rect.sizeX;
+  return source && "resolution" in source && source.resolution !== undefined
+    ? 1 / source.resolution
+    : density;
+}
+/** The height of the ground, for sources that know it. */
+export function groundOf(source: ShoreSource, rect: MapRect, density: number) {
+  if ("heightmap" in source) return source.heightmap;
+  if ("mesh" in source)
+    return raster(rect, Array.isArray(source.mesh) ? source.mesh : [source.mesh], density);
+  return undefined;
 }
 
 /** Float SDF values are metres, bytes span range. Positive values are wet.
@@ -107,11 +129,7 @@ export async function loadWaterMaps(rect: MapRect, options: BakeOptions = {}) {
   if (source && "baked" in source)
     return decodeBake(await fetchBake(source.baked), rect, options.density ?? 1);
   const sdf = source && "sdf" in source ? source : undefined;
-  const density = sdf
-    ? sdf.width / rect.sizeX
-    : source && "resolution" in source && source.resolution !== undefined
-      ? 1 / source.resolution
-      : (options.density ?? 1);
+  const density = densityOf(source, rect, options.density ?? 1);
   const w = rect.sizeX * density,
     h = rect.sizeZ * density;
   if (
@@ -129,12 +147,7 @@ export async function loadWaterMaps(rect: MapRect, options: BakeOptions = {}) {
   if (sdf && (sdf.height !== h || sdf.sdf.length !== w * h || !(sdf.range[1] > sdf.range[0])))
     throw Error("Invalid signed distance grid");
   if (!Number.isFinite(flowScale) || flowScale <= 0) throw Error("Invalid flow scale");
-  const ground =
-    source && "heightmap" in source
-      ? source.heightmap
-      : source && "mesh" in source
-        ? raster(rect, Array.isArray(source.mesh) ? source.mesh : [source.mesh], density)
-        : undefined;
+  const ground = source && groundOf(source, rect, density);
   const mask = new Uint8Array(w * h);
   const signed = new Float32Array(ground ? w * h : 0);
   let i = 0;

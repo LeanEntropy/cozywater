@@ -24,8 +24,8 @@ export class PlanarMirror extends MirrorCamera {
     this.camera.layers.disableAll();
     for (const layer of opts.layers ?? [0]) this.camera.layers.enable(layer);
   }
-  render(mesh: Mesh, q: QualitySettings) {
-    const { renderer, camera, scene, level = 0, reflection: opts = {} } = this.host;
+  render(mesh: Mesh, q: QualitySettings, level: number) {
+    const { renderer, camera, scene, reflection: opts = {} } = this.host;
     if (!opts || !this.prepare(camera, level, WebGPUCoordinateSystem)) return false;
     const width = opts.scale === undefined ? q.mirror : renderer.domElement.width * opts.scale;
     this.target.setSize(
