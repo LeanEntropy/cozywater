@@ -21,6 +21,7 @@
 
 import * as THREE from "three";
 
+import { WakeIdle } from "../core/wakeIdle.js";
 import { MAX_FIELD_SOURCES, MAX_TRAIL, WakeState } from "../core/wakeState.js";
 
 export * from "../core/wakeState.js";
@@ -243,6 +244,7 @@ export class WakeField extends WakeState {
   private readonly scene = new THREE.Scene();
   private readonly cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly mat: THREE.ShaderMaterial;
+  private readonly idle = new WakeIdle();
 
   constructor(footprint: THREE.Texture, sizeM = 64, res = 256, maxSources = MAX_FIELD_SOURCES) {
     super(footprint, sizeM, maxSources);
@@ -254,6 +256,7 @@ export class WakeField extends WakeState {
       magFilter: THREE.LinearFilter,
     });
     this.target.texture.name = "wake-field";
+    this.target.addEventListener("dispose", () => this.idle.reset());
     this.mat = new THREE.ShaderMaterial({
       vertexShader: vertex,
       fragmentShader: fragment,
@@ -272,6 +275,7 @@ export class WakeField extends WakeState {
     this.rect.x = Math.round(focusX / texel) * texel;
     this.rect.y = Math.round(focusZ / texel) * texel;
     this.rect.w = 1;
+    if (this.idle.skips(this.inputs, renderer.properties)) return;
     (this.mat.uniforms.uRect as { value: THREE.Vector3 }).value.set(
       this.rect.x,
       this.rect.y,
@@ -283,6 +287,7 @@ export class WakeField extends WakeState {
     renderer.setRenderTarget(this.target);
     renderer.render(this.scene, this.cam);
     renderer.setRenderTarget(prev);
+    this.idle.drawn(this.inputs, renderer.properties);
   }
 
   override dispose(): void {

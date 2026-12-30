@@ -57,6 +57,13 @@ try {
   console.log(data);
   const walls = await page.evaluate(() => window.walls());
   console.log("Walls", walls);
+  // The wake map is drawn once more when the last wake ends, then left alone full of zeros.
+  const idle = await page.evaluate(() => window.wakeIdle());
+  console.log("Idle wake field", idle);
+  for (const { name, drawn, peak } of idle) {
+    assert.equal(drawn, name !== "idle", "Unexpected wake draw: " + name);
+    assert(name === "active" ? peak > 0.01 : peak === 0, "Wrong wake map: " + name);
+  }
   if (process.argv.includes("--webgpu")) {
     const native = await page.evaluate(() => window.wallsGPU());
     console.log("WebGPU walls", native);
