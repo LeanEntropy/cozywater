@@ -1,6 +1,6 @@
 {
   "name": "cozywater",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "description": "Stylized water for three.js on WebGL2 and WebGPU: shore waves, foam, boat wakes, buoyancy and rivers",
   "keywords": [
     "three",

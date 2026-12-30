@@ -20,10 +20,10 @@ Install it from npm:
 npm install cozywater three
 ```
 
-Or build it yourself. After the build above, run `npm pack --workspace cozywater` at the root. It writes `cozywater-0.4.3.tgz` there. Copy the archive into your app and run the following in the app.
+Or build it yourself. After the build above, run `npm pack --workspace cozywater` at the root. It writes `cozywater-0.4.4.tgz` there. Copy the archive into your app and run the following in the app.
 
 ```sh
-npm install three ./cozywater-0.4.3.tgz
+npm install three ./cozywater-0.4.4.tgz
 ```
 
 The package ships ES modules and declarations. TypeScript users can install matching `@types/three` as a dev dependency. Keep one copy of three.js in the bundle. In linked workspaces, [the examples](../tools/examples.mjs) use Vite's `resolve.dedupe` for this. Two copies break light and texture type checks.

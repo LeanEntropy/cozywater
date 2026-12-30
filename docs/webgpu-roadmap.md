@@ -8,7 +8,7 @@ Run `npm run build` and `npm run dev` in the workspace. Open the pond, lake or r
 
 For camera comparisons use `?probe&fixed&clean&hour=11` on each demo, then append `&renderer=webgpu`. Repeat with `hour=17.5`. Both lighting setups start from the same camera and run forty steps of 0.05 seconds before pausing. The demo uses two fixed lighting presets.
 
-For a repeatable comparison on the T1200 run `npm run smoke -- --compare --out=examples/dist/comparison` after building. It writes six PNG pairs with WebGL2 on the left and WebGPU on the right. The JSON file reports mean absolute RGB error on a 0 to 255 scale and the percentage of pixels where any channel differs by more than eight levels. The script also checks that both backends return identical CPU samples and wake history counts. For each hour, the command also saves six WebGPU frames named `runup-medium-<hour>-<index>.png` at 0.6 second intervals from 2 to 5 seconds. Copy the results elsewhere before rebuilding the demos.
+For a repeatable comparison on the T1200 run `npm run smoke -- --compare --out=examples/dist/comparison` after building. It writes a PNG pair for every compared scene and hour, with WebGL2 on the left and WebGPU on the right. The JSON file reports mean absolute RGB error on a 0 to 255 scale and the percentage of pixels where any channel differs by more than eight levels. The script also checks that both backends return identical CPU samples and wake history counts. For each hour, the command also saves six WebGPU frames named `runup-medium-<hour>-<index>.png` at 0.6 second intervals from 2 to 5 seconds. Copy the results elsewhere before rebuilding the demos.
 
 ## Create a surface
 

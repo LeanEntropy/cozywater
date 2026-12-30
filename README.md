@@ -89,6 +89,7 @@ The flagship demos follow a rubber duck from a misty mountain tarn through glass
 | [![The floating box](docs/media/demo-pond-floating-box.jpg)<br>The floating box](https://leanentropy.github.io/cozywater/pond-floating-box/) | [![Island shallows](docs/media/demo-lake-shore-sdf.jpg)<br>Island shallows](https://leanentropy.github.io/cozywater/lake-shore-sdf/) | [![Following the current](docs/media/demo-river.jpg)<br>Following the current](https://leanentropy.github.io/cozywater/river/) |
 | [![Hexa Block](docs/media/demo-walls.jpg)<br>Hexa Block](https://leanentropy.github.io/cozywater/walls/) | [![Fast boat](docs/media/demo-boat.jpg)<br>Fast boat](https://leanentropy.github.io/cozywater/boat/) | [![Powerboat race](docs/media/demo-race.jpg)<br>Powerboat race](https://leanentropy.github.io/cozywater/race/) |
 | [![Night wake](docs/media/demo-night-wake.jpg)<br>Night wake](https://leanentropy.github.io/cozywater/night-wake/) | [![Spilled cargo](docs/media/demo-spilled-cargo.jpg)<br>Spilled cargo](https://leanentropy.github.io/cozywater/spilled-cargo/) | [![Tide](docs/media/demo-tide.jpg)<br>Tide](https://leanentropy.github.io/cozywater/tide/) |
+| [![Dry boat](docs/media/demo-dry-boat.jpg)<br>Dry boat](https://leanentropy.github.io/cozywater/dry-boat/) | | |
 
 ## 📸 Examples
 
@@ -120,17 +121,17 @@ npm install cozywater three
 The same package is attached to every [GitHub release](https://github.com/LeanEntropy/cozywater/releases). To build it from the release tag, use Node 24:
 
 ```sh
-git clone --depth 1 --branch v0.4.3 https://github.com/LeanEntropy/cozywater.git
+git clone --depth 1 --branch v0.4.4 https://github.com/LeanEntropy/cozywater.git
 cd cozywater
 npm ci
 npm run build -w cozywater
 npm pack --workspace cozywater
 ```
 
-This writes `cozywater-0.4.3.tgz` to the `cozywater` folder. Copy it into your game's folder and run there:
+This writes `cozywater-0.4.4.tgz` to the `cozywater` folder. Copy it into your game's folder and run there:
 
 ```sh
-npm install three ./cozywater-0.4.3.tgz
+npm install three ./cozywater-0.4.4.tgz
 ```
 
 See [Getting started](docs/getting-started.md) for a first scene.
@@ -287,6 +288,7 @@ The full breakdown (surface, reflections, wake, draw calls, triangles, frame tim
 - [x] Tarn to Tide flagship demos (0.3.4)
 - [x] Ripples around solid objects and foam that the waves carry (0.4.0)
 - [x] Smooth wakes through turns and a foam trail for fast boats (0.4.1)
+- [x] Foam trails for up to four boats, exact shorelines and a changing water level (0.4.4)
 
 ## 🛠️ Development
 
