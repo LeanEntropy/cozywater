@@ -54,7 +54,7 @@ import { lapFine, lapFoam } from "./lapping.js";
 import type { PlanarMirror } from "./reflection.js";
 import { shoreline } from "./shore.js";
 import { terrainFilm } from "./swash.js";
-import { opaqueHit, visibilityAt } from "./transmission.js";
+import { opaqueHit, shallowGap, visibilityAt } from "./transmission.js";
 import type { WakeField } from "./wakeField.js";
 import { wakeGlow } from "./wakeGlow.js";
 import { type WallNodes, wallNodes } from "./walls.js";
@@ -572,11 +572,11 @@ export function surface(
       .oneMinus()
       .mul(smoothstep(0.045, 0.28, V.y))
       .mul(1 - MathUtils.smoothstep(DEFAULT_BED.absorbMul, 0.65, 1.1));
-    // At the shallow edge the painted bed fades out. The remaining
-    // water column scatters only the fraction absorbed on the return path.
-    const column = exp(absorb.mul(depth.div(cosT.max(0.05)).add(depth)).negate()).oneMinus();
+    // Where the painted bed fades out, the water column scatters only what it absorbs both ways.
+    const through = exp(absorb.mul(depth.div(cosT.max(0.05)).add(depth)).negate());
+    const gap = shallowGap(through, F, bedK, dist);
     let water = mix(
-      mix(body.mul(column), refl, F),
+      mix(body.mul(through.oneMinus()), refl, F),
       mix(
         mix(under, under.mul(vec3(0.57, 1.18, 1.07)).add(body.mul(0.22)), clear),
         refl,
@@ -725,11 +725,10 @@ export function surface(
     const tornLight = bands.carry.light(shoreLight.rgb, sun.rgb, L, mapped.a).mul(torn.y);
     // Where the sheet thins over the sand only the foam itself stays opaque.
     const film = mix(mix(1, smoothstep(0, 0.18, depth), sand), 1, torn.x);
-    let lively: Node<"vec3"> = mix(
-      (patch ? base.mul(focusGain) : base).add(highlight).add(wakeLight),
-      foamColor,
-      coverage.alpha,
-    );
+    const glints = highlight.add(wakeLight);
+    const cover = glints.dot(vec3(0.33)).sub(gap).add(1).saturate().max(coverage.alpha).max(0.001);
+    const wet = (patch ? base.mul(focusGain) : base).add(glints).div(cover);
+    let lively: Node<"vec3"> = mix(wet, foamColor, coverage.alpha);
     if (wall) {
       const laps = lapFoam(p, wall.lap, print, clock, ripple, bands.foam).toVar();
       const foamy = host.shore?.foam === false ? 0 : 1;
@@ -741,7 +740,8 @@ export function surface(
       const lapLight = bodyLight.rgb
         .mul(0.95)
         .add(sun.rgb.mul(L.y.max(0)).mul(0.22).mul(mapped.a))
-        .dot(vec3(0.2126, 0.7152, 0.0722));
+        .dot(vec3(0.2126, 0.7152, 0.0722))
+        .div(cover);
       lively = lively
         .mul(laps.z.mul(-0.36).add(1))
         .mul(focus.div(focus.abs().mul(1.65).add(1)).add(1));

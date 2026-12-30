@@ -25,6 +25,22 @@ export function visibilityAt(metres: Node<"float">, cosT: Node<"float">, absorb:
   return exp(absorb.mul(path).negate()).mul(smoothstep(0.65, 1.5, metres).oneMinus());
 }
 
+// How much of the water colour is missing over the shallow edge, where neither the painted bed nor
+// the short water column fills it. WebGL2 twin: 1 - `a` in webgl2/waterMaterial.ts and bed.ts.
+// A variable, because keeping the inputs alive until the end of the shader costs more.
+export function shallowGap(
+  through: Node<"float">,
+  mirror: Node<"float">,
+  bed: Node<"float">,
+  dist: Node<"float">,
+) {
+  return through
+    .mul(mirror.oneMinus())
+    .mul(bed.oneMinus())
+    .mul(smoothstep(1, 2, dist))
+    .toVar();
+}
+
 // Copy the current linear colour and depth just before the water draw.
 // Camera space is right handed. Screen UV grows down on WebGPU.
 export function opaqueHit(

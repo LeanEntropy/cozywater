@@ -101,6 +101,12 @@ try {
     assert(first[0] < bank.dry[0], "Expected a wet mark after the backwash");
     assert(first[0] < last[0] && last[0] <= bank.dry[0], "Expected the mark to dry");
     assert.deepEqual(bank.restored, bank.dry);
+    const thin = await page.evaluate(() => window.shallows());
+    console.log("WebGPU shallows", thin);
+    for (const { depth, green, mean } of thin) {
+      assert(green > 20, "Expected lit water at " + depth);
+      assert(mean <= 1.5, "The shallows differ from WebGL2 at " + depth);
+    }
     const results = await page.evaluate(() => window.transmission());
     console.log("WebGPU transmission", results);
     assert.equal(results.length, 6);
