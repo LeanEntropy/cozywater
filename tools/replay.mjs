@@ -230,10 +230,10 @@ function stats(times) {
 
 const average = (values) => values.reduce((a, b) => a + b, 0) / values.length;
 
-/** The least average saving (ms) that counts, and the most a scene may lose. */
+/** The least saving (ms) that counts, and the most a scene may lose. */
 export const STEP_MS = 0.03;
 
-/** Old against new over pairs of runs. Saved: lower in every pair and by enough on average. */
+/** Old against new over pairs of runs. Saved: by enough in every pair. */
 export function judge(pairs) {
   const mean = pairs.map(([old, next]) => old.mean - next.mean);
   const p95 = pairs.map(([old, next]) => old.p95 - next.p95);
@@ -246,7 +246,7 @@ export function judge(pairs) {
     p95,
     saving,
     savingP95,
-    saved: mean.every((ms) => ms > 0) && saving >= STEP_MS,
+    saved: mean.every((ms) => ms >= STEP_MS),
     slower: saving <= -STEP_MS || savingP95 <= -STEP_MS,
   };
 }

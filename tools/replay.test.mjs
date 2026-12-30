@@ -19,12 +19,13 @@ test("a pass is free only when it drew nothing, and a missing timestamp is an er
   assert.throws(() => summarize([{ wake: [null, 1] }]), /Missing wake timestamp/);
 });
 
-test("a saving counts only in every pair and from 0.03 ms on average", () => {
+test("a saving counts only when every pair saves 0.03 ms", () => {
   const pair = (old, next) => [
     { mean: old, p95: old },
     { mean: next, p95: next },
   ];
-  assert(judge([pair(1, 0.95), pair(1, 0.98)]).saved);
+  assert(judge([pair(1, 0.95), pair(1, 0.96)]).saved);
+  assert(!judge([pair(1, 0.5), pair(1, 0.98)]).saved);
   assert(!judge([pair(1, 0.98), pair(1, 0.98)]).saved);
   assert(!judge([pair(1, 0.5), pair(1, 1.01)]).saved);
   assert(judge([pair(1, 1.05), pair(1, 1.05)]).slower);
