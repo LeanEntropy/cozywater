@@ -175,7 +175,7 @@ Leave a white foam trail behind a fast boat. Use this in place of the wake sourc
 water.addWakeSource({ object: boat, footprint: "box", radius: 0.7, halfLength: 1.9, foamTrail: true });
 ```
 
-Speeds, lifetime and strength are options. See [the foam trail settings](docs/concepts.md#foam-trail-of-a-fast-boat).
+Up to four boats can have one. Speeds, lifetime and strength are options. See [the foam trail settings](docs/concepts.md#foam-trail-of-a-fast-boat).
 
 Add interactive ripples around the player (0.3.0)
 

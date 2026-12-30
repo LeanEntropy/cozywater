@@ -44,7 +44,8 @@ function boat(foamTrail = true, more = {}) {
   return { water, handle, config, sail, at };
 }
 /** Rows newest first: the two ribbons' middles, the most foam in the row and its age (0..1). */
-function rows({ field: { foam } }) {
+function rows({ field }) {
+  const foam = field.foam?.ribbons[0];
   return Array.from({ length: foam?.rows ?? 0 }, (_, row) => {
     const corner = (c) => 4 * (row * FOAM_CORNERS + c);
     const middle = (c) =>
@@ -117,7 +118,7 @@ test("foam thins out as the boat stops, and none is left a lifetime later", () =
 
 /** The ribbons seen from the boat: metres ahead of its middle and to its side, and half widths. */
 function alongside({ water, at }, yaw = at.heading) {
-  const { look } = water.field.foam;
+  const [{ look }] = water.field.foam.ribbons;
   return rows(water).flatMap(({ sides }, row) =>
     sides.map(([x, z], k) => {
       const c = 4 * (row * FOAM_CORNERS + 2 * k);
@@ -221,13 +222,9 @@ test("a lifetime longer than the recorded path ends softly", () => {
   });
 });
 
-test("a second foam trail and settings that make no sense throw", () => {
-  const { water, handle, config } = boat();
+test("settings that make no sense throw", () => {
+  const { water, config } = boat();
   const other = { ...config, id: "other" };
-  assert.throws(() => water.addWakeSource(other), /One wake source with a foam trail/);
-  water.addWakeSource({ ...other, foamTrail: false }).remove();
-  handle.remove();
-  water.addWakeSource(other).remove();
   for (const foamTrail of [
     { strength: 1.5 },
     { strength: -1 },

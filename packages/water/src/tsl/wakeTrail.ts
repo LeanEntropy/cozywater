@@ -138,8 +138,6 @@ export function trailNodes(u: WakeState["inputs"], src: Vectors, dirs: Vectors) 
 
   return {
     samples,
-    /** The slot whose source owns the trail. */
-    slot,
     shade,
   };
 }

@@ -41,7 +41,7 @@ uniform vec3 uRect;           // centre x, centre z, size (m)
 uniform float uTime;
 uniform sampler2D footprint;
 uniform vec4 packets[2*N_SRC];
-uniform vec3 shape[N_SRC]; // kind, longitudinal axis (independent of velocity)
+uniform vec4 shape[N_SRC]; // kind, longitudinal axis (independent of velocity), straight wave
 uniform vec3 splash;
 uniform vec4 hullPose; // cos, sin, turn rate, map width
 uniform int uCount;
@@ -218,10 +218,10 @@ void main() {
     float bubbles = (1. - smoothstep(.015, .19, abs(r))) * (0.46 + 0.23 * smoothstep(0.3, 3.0, spd) * bow) * s.z;
     acc.z += bubbles;
     if(shape[i].x == 0.) collar += bubbles;
-    // a body with no path trail (a rock in the current): a short V and a foam streak downstream
-    bool trailOwner = uTrailN >= 2 && i == int(uTrailHull.w);
+    // a body with no path trail (a rock in the current): a short V and a foam streak downstream.
+    s.z *= shape[i].w; // 0 for the trail owner, in between while a boat takes over
     float behind = -along - sd.z;
-    if (!raft && !trailOwner && spd > 0.05 && behind > 0.0) {
+    if (!raft && s.z > 0.0 && spd > 0.05 && behind > 0.0) {
       float fadeIn = smoothstep(0.0, 1.5, behind);
       float len = legs ? 1.1 : 3.0 + 5.0 * min(spd, 2.0);
       float arm = abs(lat) - sd.w * 0.6 - behind * 0.34;

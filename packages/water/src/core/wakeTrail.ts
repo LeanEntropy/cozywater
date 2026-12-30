@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { FoamFleet, Slot } from "./foamFleet.js";
 import { MAX_TRAIL, PathRecorder, spacing, type TrailPoint } from "./pathRecorder.js";
 import type { WakeSource } from "./wakeState.js";
 
@@ -7,8 +8,8 @@ const EASE_M = 6;
 /** More than 45 degrees between a point's heading and its segment is an abrupt corner. */
 const CORNER_COS = Math.SQRT1_2;
 
-/** The trail owner's path (the first reserved source with an id: the raft). The live
- * position is prepended to the stored samples on upload. */
+/** The wave along the path of the trail owner: the main boat with a foam trail, else the first
+ * reserved source with an id (the raft). Also records the paths of the other boats, for their foam. */
 export class WakeTrail {
   readonly inputs = {
     uTrail: { value: Array.from({ length: MAX_TRAIL }, () => new THREE.Vector4()) },
@@ -19,45 +20,53 @@ export class WakeTrail {
     uTrailN: { value: 0 },
     uTrailHull: { value: new THREE.Vector4(3, 3, 0, 0) },
   };
-  private readonly recorder = new PathRecorder();
-  private trailId: string | null = null;
   /** seconds counted by step() */
   clock = 0;
-  /** the points of the last step, newest first */
-  path: readonly TrailPoint[] = [];
+  /** by source id: the owner and every boat with a foam trail */
+  paths: ReadonlyMap<string, PathRecorder> = new Map();
+  private owner: string | undefined;
 
+  /** Carry the owner's path along with the water. */
   advect(x: number, z: number): void {
-    this.recorder.advect(x, z);
+    this.paths.get(this.owner ?? "")?.advect(x, z);
+  }
+  /** The same for any other boat, which can lie in another current. */
+  drift(id: string, x: number, z: number): void {
+    if (id !== this.owner) this.paths.get(id)?.advect(x, z);
   }
   clear(): void {
-    this.recorder.clear();
+    for (const path of this.paths.values()) path.clear();
   }
 
-  step(slots: readonly { s: WakeSource; w: number }[], dt: number): void {
+  /** `fade` is the part of a fade that passes in this step. Returns the slot of the owner once its
+   * path makes a wave, or -1. */
+  step(slots: readonly Slot[], dt: number, fade: number, fleet: FoamFleet | undefined): number {
     this.clock += dt;
-    let slot = slots.findIndex((e) => e.s.foamTrail && e.s.id);
+    let slot = fleet?.steer(slots, fade) ?? -1;
+    const lead = fleet && slot >= 0 ? fleet.lead : 1;
     if (slot < 0) slot = slots.findIndex((e) => e.s.reserved && e.s.id);
+    // Only these keep a path. All others forget theirs.
+    const paths = new Map<string, PathRecorder>();
+    slots.forEach(({ s }, i) => {
+      if (!s.id || (i !== slot && !fleet?.has(s))) return;
+      const path = this.paths.get(s.id) ?? new PathRecorder();
+      path.step(s, dt, this.clock);
+      paths.set(s.id, path);
+    });
+    this.paths = paths;
     const own = slots[slot];
-    if (!own) {
-      this.clear();
-      this.trailId = null;
-      this.path = [];
-      this.inputs.uTrailN.value = 0;
-      return;
-    }
-    const s = own.s;
-    if (this.trailId !== s.id) {
-      this.clear();
-      this.trailId = s.id as string;
-    }
-    this.recorder.step(s, dt, this.clock);
-    this.path = this.recorder.path;
-    this.upload(this.path, s);
-    this.inputs.uTrailHull.value.set(s.halfLength, s.halfWidth, s.strength * own.w, slot);
+    this.owner = own?.s.id;
+    const path = paths.get(this.owner ?? "")?.path ?? [];
+    this.inputs.uTrailN.value = path.length;
+    if (!own) return -1;
+    const { s, w } = own;
+    this.upload(path, s);
+    this.inputs.uTrailHull.value.set(s.halfLength, s.halfWidth, s.strength * w * lead, slot);
+    return path.length > 1 ? slot : -1;
   }
 
   private upload(path: readonly TrailPoint[], s: WakeSource) {
-    const { uTrail, uTrailN, uBounds } = this.inputs;
+    const { uTrail, uBounds } = this.inputs;
     let minX = s.x,
       maxX = s.x,
       minZ = s.z,
@@ -80,7 +89,6 @@ export class WakeTrail {
     const wash = 0.8 * s.halfWidth + 0.22 * oldest;
     const pad = Math.max(bow + 4 * sigma, 4 * wash);
     uBounds.value.set(minX - pad, minZ - pad, maxX + pad, maxZ + pad);
-    uTrailN.value = path.length;
     layAxes(path, this.inputs.uTrailAxis.value, spacing(fastest));
   }
 

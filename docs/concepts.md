@@ -98,7 +98,7 @@ Values outside the range throw. Settings of the wake source that shape the same 
 | `halfLength` | number | `radius` | half the hull's length, m | Shapes the bow and stern waves. The foam starts this far ahead of the source and leaves the hull this far behind it. |
 | `strength` | number | 1 | 0 to 1 | Scales the waves and the foam together. A `strength` in the pose replaces it for that frame. |
 | `vx`, `vz` in the pose | number | measured from the movement | m/s | The speed that `startSpeed` and `fullSpeed` compare. The current is subtracted, so a boat that drifts with it leaves no foam. |
-| `reserved` | boolean | false | | Always on with `foamTrail`. |
+| `reserved` | boolean | false | | Makes this the main boat, see [several boats](#several-boats). |
 
 The look value `wakeFoam` (0.8 by default, set with `water.setPreset({ wakeFoam })`) controls the older, soft white wash and the foam at the hull, not the ribbons. The ribbon spread, the break-up and the length of the engine wash are fixed.
 
@@ -114,11 +114,29 @@ Limits:
 
 - The line along the hull assumes a common boat shape with a pointed bow, `radius` and `halfLength` in size, also for a textured hull. A source with `footprint: "circle"` gets an ellipse. A blunter hull covers part of the line. In reverse there is no line at the bow.
 - Give `radius` and `halfLength` at the waterline, and let the bow point along the local +Z axis of `object` or the `yaw` of the pose. Otherwise the line lies beside the hull.
-- One source at a time can have a foam trail. A second one throws. Remove the first one to hand the trail over. This source also takes the wake that follows the travelled path, before any other reserved source.
 - Settings are read when the source is added. To change them, call `remove()` and add the source again with the same `id` in the same frame. Its trail goes on.
 - The recorded path is about 60 m long, and shorter in long tight turns. A trail that would be longer fades out at its end. With the default `lifetime` that happens above about 25 m/s.
 - For a textured hull, a step faster than 40 m/s counts as a teleport and clears the trail. Without `foamTrail` that limit is 12 m/s. For any other boat whose speed is measured from its movement, a step of more than 1 m plus 40 m/s does the same.
-- The first source with a foam trail recompiles the water shader once. Add it while the scene loads.
+- The first source with a foam trail recompiles the water shader once. Add it while the scene loads. Later ones do not.
+
+#### Several boats
+
+Up to four sources can have a foam trail at the same time. A fifth one throws. In a game with more boats, choose which four have one, and use `remove()` to free a place.
+
+```js
+const boat = (object, more) => water.addWakeSource({
+  object, footprint: "box", radius: 0.7, halfLength: 1.9, foamTrail: true, ...more
+});
+boat(player, { reserved: true });
+for (const rival of rivals.slice(0, 3)) boat(rival);
+```
+
+- Where trails cross, the stronger foam shows. It does not add up.
+- One of them is the main boat: the first one added with `reserved: true`, or else the first one added. Only its waves bend with its path, and only it keeps a wake slot whatever else is on the water. The others have foam that follows their path and a short, straight wave. Add the player's boat with `reserved: true` before the first `water.update`. While a main boat has a wake slot, a boat added later does not take over.
+- If the main boat is removed, hidden or out of range, the next boat with a slot takes over, and its waves change over a quarter of a second. It stays the main boat when the first one returns.
+- All trails share one map of 2048 x 2048 texels, which takes 22 MB. With one boat it is 1024 x 1024 and 6 MB, as before. Adding the second boat resizes it.
+- The map covers up to 56 m. The boat nearest to the camera, or to a textured hull, is always in it. Each further boat joins while the square round all trails stays that small, and leaves above 64 m. A boat outside it has waves but no foam. Trails fade in and out over a quarter of a second.
+- Foam needs a wake slot. Boats without `reserved` compete for the free ones with all other sources, so leave room in `wake.maxSources`.
 
 ## Lighting and reflections
 
