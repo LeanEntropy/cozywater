@@ -7,7 +7,7 @@
 //   - at a fraction of the canvas size (default 0.5), mipmapped, and sampled with a calm-
 //     driven mip bias: glass gets a soft, slightly blurred copy (visual-language rule 8), the
 //     rippled states a blurrier, distorted one;
-//   - skipped entirely when the water body is off screen or the look is "sky only".
+//   - skipped only when the camera is at or below the water level, never for being off screen.
 // One reflector per water LEVEL (the lake, the river reach and the fen sit at different
 // levels in the world; a body only renders the one it is on).
 
