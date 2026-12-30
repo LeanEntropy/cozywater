@@ -97,7 +97,7 @@ export function terrainFilm(
             let cover: Node<"float"> = float(0),
               damp: Node<"float"> = float(0),
               thick: Node<"float"> = float(0),
-              older: Node<"float"> = float(-1);
+              older: Node<"float"> = float(-1).toVar();
             // The foam line lies on real metres: the depth wedge of a flat beach would smear it.
             const wet = bank.r.mul(32).sub(4).max(0);
             const bubblesAt = p.div(0.94).add(rip.mul(0.013)).toVar();

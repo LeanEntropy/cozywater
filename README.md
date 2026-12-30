@@ -237,7 +237,7 @@ await water.ready;
 | WebGL2 | ✅ Supported |
 | WebGPU | ✅ Supported via `cozywater/webgpu` (native adapter) |
 | three.js | ✅ r187 to r199 |
-| Desktop browsers | ✅ Tested in Chrome and Edge. Other WebGL2 browsers should work but are untested |
+| Desktop browsers | ✅ Tested in Chrome and Edge. The WebGPU examples also run in Firefox 162 on Windows. Other WebGL2 browsers should work but are untested |
 | Mobile | ⚠️ Untested. Use the `low` tier |
 
 ## ⚡ Performance

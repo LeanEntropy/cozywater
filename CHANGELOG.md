@@ -5,6 +5,7 @@
 - Height queries on the CPU are faster and return exactly the same numbers. In Node, `heightAt` takes about a third less time on open sea, and 19% less on a lake and 26% less on a river. `Floater` updates are faster too.
 - WebGL2 skips the wake pass while nothing makes a wake, which saves 0.04 ms per frame on an RTX 3070 Laptop GPU on High. The map is cleared once first.
 - WebGPU no longer reads the foam texture where no foam shows, or the spark texture of a glowing wake when `glowColor` is black. On the same GPU the two save 0.02 to 0.11 ms per frame together, depending on the scene. The picture stays the same. See [the measurements](docs/demo-performance.md#changes-since-043-on-an-rtx-3070).
+- Scenes with a shore now draw in Firefox on WebGPU. Firefox rejected the shader of the wet sand and the whole scene stayed blank. The cause was a `smoothstep` with only fixed numbers for the first wave, which Chrome accepts. The picture in Chrome stays the same.
 
 ## 0.4.3 (2026-12-28)
 
