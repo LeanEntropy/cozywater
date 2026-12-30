@@ -10,7 +10,6 @@ export {
   LOOK_NUM_KEYS,
   N_SWELL,
   SWELL,
-  swellHeight,
   type WaterLook,
   type Wave,
   WIND_WAVES,
@@ -19,6 +18,7 @@ export {
   windWaveHeight,
 } from "./core/params.js";
 export * from "./core/presets.js";
+export { swellHeight } from "./core/swell.js";
 export type { WaterBody, WaterSample } from "./core/waterAt.js";
 export type { MapRect } from "./core/waterMap.js";
 export { WakeSources, WaterQueries, WaterRenderer } from "./renderer.js";

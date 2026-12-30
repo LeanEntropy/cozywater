@@ -213,7 +213,7 @@ export const SWELL: Wave[] = [
   { dirDeg: 95, length: 6.5, amp: 0.035, phase: 2.3 },
 ];
 export const N_SWELL = SWELL.length;
-const G = 9.81;
+export const G = 9.81;
 
 /** a body's own wave set, padded / cut to N_SWELL (a padded wave
  * has amplitude 0). The kit default is SWELL (the sea). */
@@ -224,7 +224,8 @@ export function padWaves(waves: readonly Wave[]): Wave[] {
 }
 
 /** steepness of one wave of a set (0 for a padded, zero-amplitude wave) */
-const waveQ = (k: number, amp: number): number => (amp > 1e-6 ? 0.6 / (k * amp * N_SWELL) : 0);
+export const waveQ = (k: number, amp: number): number =>
+  amp > 1e-6 ? 0.6 / (k * amp * N_SWELL) : 0;
 
 export function swellUniforms(waves: readonly Wave[] = SWELL): {
   a: THREE.Vector4[];
@@ -239,52 +240,6 @@ export function swellUniforms(waves: readonly Wave[] = SWELL): {
     b.push(new THREE.Vector4(Math.sqrt(G * k), w.phase, waveQ(k, w.amp), 0));
   }
   return { a, b };
-}
-
-/** Gerstner height at a world (x, z) for a given amplitude scale (four fixed-point steps for
- * the horizontal displacement; measured against the shader: <= 0.5 cm, test/parity). */
-export function swellHeight(
-  x: number,
-  z: number,
-  t: number,
-  ampScale: number,
-  waves: readonly Wave[] = SWELL,
-  orbit?: THREE.Vector2,
-): number {
-  if (ampScale <= 0) return 0;
-  const SWELL = waves;
-  let px = x;
-  let pz = z;
-  for (let it = 0; it < 4; it++) {
-    let dx = 0;
-    let dz = 0;
-    for (const w of SWELL) {
-      const k = (2 * Math.PI) / w.length;
-      const r = THREE.MathUtils.degToRad(w.dirDeg);
-      const cx = Math.cos(r);
-      const cz = Math.sin(r);
-      const A = w.amp * ampScale;
-      const Q = waveQ(k, w.amp);
-      const th = k * (cx * px + cz * pz) - Math.sqrt(G * k) * t + w.phase;
-      dx += Q * A * cx * Math.cos(th);
-      dz += Q * A * cz * Math.cos(th);
-    }
-    px = x - dx;
-    pz = z - dz;
-  }
-  let y = 0;
-  for (const w of SWELL) {
-    const k = (2 * Math.PI) / w.length;
-    const r = THREE.MathUtils.degToRad(w.dirDeg);
-    const th = k * (Math.cos(r) * px + Math.sin(r) * pz) - Math.sqrt(G * k) * t + w.phase;
-    if (orbit) {
-      const speed = waveQ(k, w.amp) * w.amp * ampScale * Math.sqrt(G * k) * Math.sin(th);
-      orbit.x += speed * Math.cos(r);
-      orbit.y += speed * Math.sin(r);
-    }
-    y += w.amp * ampScale * Math.sin(th);
-  }
-  return y;
 }
 
 // ---------------------------------------------------------------------------------------

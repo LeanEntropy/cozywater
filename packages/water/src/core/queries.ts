@@ -1,8 +1,16 @@
 import * as T from "three";
 import type { decodeBake } from "../bake/index.js";
-import { swellHeight } from "./params.js";
 import { shoreAt } from "./shoreDistance.js";
-import { resolveBody, swellFade, validateBodies, type WaterBody, waterAt } from "./waterAt.js";
+import { swellHeight } from "./swell.js";
+import {
+  resolveBody,
+  resolvedDepth,
+  surfaceHeight,
+  swellFade,
+  validateBodies,
+  type WaterBody,
+  waterAt,
+} from "./waterAt.js";
 import type { MapRect } from "./waterMap.js";
 
 export class WaterQueries {
@@ -74,7 +82,10 @@ export class WaterQueries {
     return sample;
   }
   heightAt(x: number, z: number) {
-    return this.sample(x, z).height;
+    const body = resolveBody(this.bodies, x, z);
+    if (!body) return Number.NEGATIVE_INFINITY;
+    const height = surfaceHeight(body, x, z, this.time, resolvedDepth);
+    return this.ripples ? height + this.ripples.height(x, z) : height;
   }
   depthAt(x: number, z: number) {
     return this.sample(x, z).depth;
@@ -96,9 +107,10 @@ export class WaterQueries {
   velocityAt(x: number, z: number, out = new T.Vector2()) {
     const b = resolveBody(this.bodies, x, z);
     if (!b) return out.set(0, 0);
+    const depth = resolvedDepth;
     const [u, v] = b.flowAt(x, z);
     out.set(u, v).multiplyScalar(b.flowSpeed());
-    const amp = b.swellAmp() * swellFade(b.depthAt(x, z), ...(b.swellFade?.() ?? [1.5, 8]));
+    const amp = b.swellAmp() * swellFade(depth, ...(b.swellFade?.() ?? [1.5, 8]));
     swellHeight(x, z, this.time, amp, b.swellWaves?.(), out);
     return out;
   }

@@ -15,7 +15,8 @@
 // wave between 25 and 50 wavelengths from the camera; this twin is camera-independent, so it
 // matches the picture within ~160 m of the camera (the shortest wave, 6.5 m x 25).
 
-import { swellHeight, type Wave, windShelter, windWaveHeight } from "./params.js";
+import { type Wave, windShelter, windWaveHeight } from "./params.js";
+import { swellHeight } from "./swell.js";
 
 export interface WaterBody {
   readonly id: string;
@@ -80,17 +81,40 @@ export function validateBodies(bodies: readonly WaterBody[]): void {
 /** The body that owns (x, z): the wet one with the highest priority, or null on dry land. */
 export function resolveBody(bodies: readonly WaterBody[], x: number, z: number): WaterBody | null {
   let best: WaterBody | null = null;
+  let depth = 0;
   for (const b of bodies) {
     if (best && b.priority <= best.priority) continue;
-    if (b.depthAt(x, z) > 0) best = b;
+    const d = b.depthAt(x, z);
+    if (d > 0) {
+      best = b;
+      depth = d;
+    }
   }
+  resolvedDepth = depth;
   return best;
 }
+/** The depth that the last resolveBody() found, so nobody has to read the map again. A body may
+ * resolve others while it answers, so take it before asking the body anything else. */
+export let resolvedDepth = 0;
 
 export const swellFade = (depth: number, lo = 1.5, hi = 8): number => {
   const t = Math.min(1, Math.max(0, (depth - lo) / (hi - lo)));
   return t * t * (3 - 2 * t);
 };
+
+/** Height of the surface of `b` where it is `depth` deep. */
+export function surfaceHeight(b: WaterBody, x: number, z: number, t: number, depth: number) {
+  const wind = b.windWaves?.();
+  const swell = b.swellAmp() * swellFade(depth, ...(b.swellFade?.() ?? [1.5, 8]));
+  const windAmp = wind ? wind.amp * windShelter(depth, wind.shelter) : 0;
+  return (
+    b.level +
+    swellHeight(x, z, t, swell, b.swellWaves?.()) +
+    (wind ? windWaveHeight(x, z, t, windAmp, wind.dirDeg) : 0) +
+    (b.surfAt?.(x, z, depth, t) ?? 0) +
+    (b.wallAt?.(x, z, depth, windAmp, swell, t) ?? 0)
+  );
+}
 
 export function waterAt(
   bodies: readonly WaterBody[],
@@ -100,20 +124,12 @@ export function waterAt(
 ): WaterSample {
   const b = resolveBody(bodies, x, z);
   if (!b) return { body: null, height: Number.NEGATIVE_INFINITY, depth: 0, flowX: 0, flowZ: 0 };
-  const depth = b.depthAt(x, z);
+  const depth = resolvedDepth;
   const [fx, fz] = b.flowAt(x, z);
   const s = b.flowSpeed();
-  const wind = b.windWaves?.();
-  const swell = b.swellAmp() * swellFade(depth, ...(b.swellFade?.() ?? [1.5, 8]));
-  const windAmp = wind ? wind.amp * windShelter(depth, wind.shelter) : 0;
   return {
     body: b.id,
-    height:
-      b.level +
-      swellHeight(x, z, t, swell, b.swellWaves?.()) +
-      (wind ? windWaveHeight(x, z, t, windAmp, wind.dirDeg) : 0) +
-      (b.surfAt?.(x, z, depth, t) ?? 0) +
-      (b.wallAt?.(x, z, depth, windAmp, swell, t) ?? 0),
+    height: surfaceHeight(b, x, z, t, depth),
     depth,
     flowX: fx * s,
     flowZ: fz * s,

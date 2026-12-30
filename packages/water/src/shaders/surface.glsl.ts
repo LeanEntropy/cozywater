@@ -17,7 +17,7 @@ vec4 mapSample(vec2 xz) {
 `;
 
 /** The Gerstner swell (displacement + normal), shared verbatim by the vertex shader and the
- * boundary test; params.ts swellHeight() is its CPU twin. Needs uTime. */
+ * boundary test; swell.ts swellHeight() is its CPU twin. Needs uTime. */
 export const SWELL_GLSL = /* glsl */ `
 #define N_SWELL ${N_SWELL}
 uniform vec4 uWaveA[N_SWELL];

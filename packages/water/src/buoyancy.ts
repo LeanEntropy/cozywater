@@ -13,13 +13,22 @@ interface Point {
 export class Floater {
   private readonly quad: Quad;
   private readonly surface: Surface;
-  private fallback = 0;
+  private x = 0;
+  private z = 0;
+  /** Height for the dry points of this update, asked for only when there is one. */
+  private fallback: number | undefined;
   constructor(water: Surface, options: FloatOptions & { points?: "quad" }) {
     this.surface = water;
     this.quad = new Quad((x, z) => {
       const y = water.heightAt(x, z);
-      return Number.isFinite(y) ? y : this.fallback;
+      if (Number.isFinite(y)) return y;
+      this.fallback ??= this.centre();
+      return this.fallback;
     }, options);
+  }
+  private centre() {
+    const y = this.surface.heightAt(this.x, this.z);
+    return Number.isFinite(y) ? y : this.y;
   }
   get y() {
     return this.quad.y;
@@ -31,9 +40,9 @@ export class Floater {
     return this.quad.roll;
   }
   update(position: Point, yaw: number, dt?: number) {
-    const { x, z } = position;
-    const centre = this.surface.heightAt(x, z);
-    this.fallback = Number.isFinite(centre) ? centre : this.y;
-    this.quad.update(x, z, yaw, 0, dt);
+    this.x = position.x;
+    this.z = position.z;
+    this.fallback = undefined;
+    this.quad.update(this.x, this.z, yaw, 0, dt);
   }
 }
