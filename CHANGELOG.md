@@ -6,6 +6,10 @@
 - WebGL2 skips the wake pass while nothing makes a wake, which saves 0.04 ms per frame on an RTX 3070 Laptop GPU on High. The map is cleared once first.
 - WebGPU no longer reads the foam texture where no foam shows, or the spark texture of a glowing wake when `glowColor` is black. On the same GPU the two save 0.02 to 0.11 ms per frame together, depending on the scene. The picture stays the same. See [the measurements](docs/demo-performance.md#changes-since-043-on-an-rtx-3070).
 - Scenes with a shore now draw in Firefox on WebGPU. Firefox rejected the shader of the wet sand and the whole scene stayed blank. The cause was a `smoothstep` with only fixed numbers for the first wave, which Chrome accepts. The picture in Chrome stays the same.
+- New: up to four boats can have a foam trail at the same time, on WebGL2 and WebGPU. A second to fourth `foamTrail: true` works, and a fifth one throws. Where trails cross, the stronger foam shows, so crossings do not get brighter. The first boat added with `reserved: true`, or else the first one added, is the main boat: its waves bend with its path, as the only boat's did before, and it keeps a reserved wake slot. The other boats have foam along their path and a short, straight wave. With two or more boats the foam map takes 22 MB instead of 6 MB. With one boat everything looks and costs the same as before. See [several boats](docs/concepts.md#several-boats).
+- New example, Powerboat race: one to four fast boats on two crossing loops round simple buoys. The boats raise their bow with speed and lean into turns.
+- Fixed: a boat with a foam trail that was moved to another place in one step left a streak of foam in between, unless its pose gave `vx` and `vz`. Its trail now starts again at the new place.
+- Fixed: on WebGPU old foam stayed in the map of a boat's trail when the host had turned `renderer.autoClear` off.
 
 ## 0.4.3 (2026-12-28)
 

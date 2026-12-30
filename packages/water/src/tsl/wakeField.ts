@@ -30,7 +30,7 @@ function fieldNodes(state: WakeState) {
   const src = uniformArray(u.uSrc.value, "vec4" as const);
   const dirs = uniformArray(u.uSrcDir.value, "vec4" as const);
   const packets = uniformArray(u.packets.value, "vec4" as const);
-  const shapes = uniformArray(u.shape.value, "vec3" as const);
+  const shapes = uniformArray(u.shape.value, "vec4" as const);
   const rect = uniform(state.rect),
     pose = uniform(state.pose),
     splash = uniform(state.splash);
@@ -150,11 +150,16 @@ function fieldNodes(state: WakeState) {
         collar.addAssign(bubbles);
       });
 
-      // Bodies without a path (including rocks in a current) shed a short V.
-      const owner = trail.samples.greaterThanEqual(2).and(i.equal(trail.slot));
+      // Bodies without a path (including rocks in a current) shed a short V. The trail owner has 0
+      // here, and something in between while a boat takes over.
+      const straight = shapes.element(i).w;
       const behind = along.negate().sub(sd.z);
       If(
-        raft.not().and(owner.not()).and(speed.greaterThan(0.05)).and(behind.greaterThan(0)),
+        raft
+          .not()
+          .and(straight.greaterThan(0))
+          .and(speed.greaterThan(0.05))
+          .and(behind.greaterThan(0)),
         () => {
           const fade = smoothstep(0, 1.5, behind);
           const len = legs.select(1.1, speed.min(2).mul(5).add(3));
@@ -174,7 +179,8 @@ function fieldNodes(state: WakeState) {
               .mul(0.07)
               .mul(speed.min(2))
               .mul(smoothstep(0.15, 0.75, speed))
-              .mul(s.z),
+              .mul(s.z)
+              .mul(straight),
           );
           const streak = lat
             .mul(lat)
@@ -189,7 +195,8 @@ function fieldNodes(state: WakeState) {
               .mul(streak)
               .mul(0.46)
               .mul(speed.min(1.5))
-              .mul(s.z),
+              .mul(s.z)
+              .mul(straight),
           );
         },
       );

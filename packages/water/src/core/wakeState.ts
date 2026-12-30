@@ -1,8 +1,9 @@
 import * as THREE from "three";
-import { FoamRibbons, type FoamTrail } from "./foamTrail.js";
+import { FoamFleet, type Slot } from "./foamFleet.js";
+import type { FoamTrail } from "./foamTrail.js";
 import { WakeTrail } from "./wakeTrail.js";
 
-export { MAX_TRAIL, TRAIL_LIFE_S } from "./wakeTrail.js";
+export { MAX_TRAIL, TRAIL_LIFE_S } from "./pathRecorder.js";
 
 export const MAX_FIELD_SOURCES = 8;
 
@@ -31,6 +32,8 @@ export interface WakeSource {
   /** Where the bow points, for the foam. Default: the direction of travel. */
   bowX?: number;
   bowZ?: number;
+  /** It was moved to another place since the last step: its path starts again here. */
+  jumped?: boolean;
 }
 
 /** slots kept for the raft and the swimmer, whatever else is on the water */
@@ -109,7 +112,8 @@ export class WakeState {
     this.inputs = {
       footprint: { value: footprint },
       packets: { value: Array.from({ length: 2 * MAX_FIELD_SOURCES }, () => new THREE.Vector4()) },
-      shape: { value: Array.from({ length: MAX_FIELD_SOURCES }, () => new THREE.Vector3()) },
+      /** kind, axis x and z, and how much of the straight wave shows */
+      shape: { value: Array.from({ length: MAX_FIELD_SOURCES }, () => new THREE.Vector4()) },
       splash: { value: this.splash },
       hullPose: { value: this.pose },
       uRect: { value: new THREE.Vector3(0, 0, sizeM) },
@@ -131,18 +135,28 @@ export class WakeState {
   advect(x: number, z: number): void {
     this.trail.advect(x, z);
   }
-  /** Forget the path (a teleport): the wake starts again from the hull. */
+  /** The same for a boat with a foam trail, unless advect() already carries its path. */
+  drift(id: string, x: number, z: number): void {
+    this.trail.drift(id, x, z);
+  }
+  /** Forget all paths (a teleport): the wakes start again from the hulls. */
   clearTrail(): void {
     this.trail.clear();
   }
 
-  /** The ribbons, while a source has a foam trail. */
-  foam: FoamRibbons | undefined;
-  private ribbons: FoamRibbons | undefined;
-  /** Hands out the same ribbons again, so a source can be replaced without a new shader. */
-  askFoam(on: boolean): void {
-    if (on) this.ribbons ??= new FoamRibbons();
-    this.foam = on ? this.ribbons : undefined;
+  private fleet: FoamFleet | undefined;
+  /** The foam trails, while a source has one. Always the same object, so the water keeps its
+   * shader when a source is added or replaced. */
+  get foam(): FoamFleet | undefined {
+    return this.fleet?.size ? this.fleet : undefined;
+  }
+  /** A source without this call leaves no foam. */
+  addFoam(id: string, reserved = false): void {
+    this.fleet ??= new FoamFleet();
+    this.fleet.add(id, reserved);
+  }
+  removeFoam(id: string): void {
+    this.fleet?.remove(id);
   }
 
   packPlanes(): void {
@@ -163,14 +177,17 @@ export class WakeState {
     focusX = this.rect.x,
     focusZ = this.rect.y,
   ): void {
-    const rank = rankWakeSources(sources, focusX, focusZ, this.rect.z, this.limit);
+    // Of the boats with a foam trail only the main one keeps a slot by itself.
+    const main = this.fleet?.choose(sources);
+    const list = sources.map((s) => (main && s.id === main ? { ...s, reserved: true } : s));
+    const rank = rankWakeSources(list, focusX, focusZ, this.rect.z, this.limit);
     this.lastRank = rank;
     const step = Number.isFinite(dt) ? Math.max(0, dt) / WAKE_FADE_S : Number.POSITIVE_INFINITY;
     const keptIds = new Set<string>();
     for (const s of rank.kept) if (s.id) keptIds.add(s.id);
     const byId = new Map<string, WakeSource>();
-    for (const s of sources) if (s.id) byId.set(s.id, s);
-    const slots: { s: WakeSource; w: number }[] = [];
+    for (const s of list) if (s.id) byId.set(s.id, s);
+    const slots: Slot[] = [];
     const fresh: WakeSource[] = [];
     for (const s of rank.kept) {
       if (!s.id) {
@@ -224,24 +241,20 @@ export class WakeState {
         footprint === "texture" ? 1 : footprint === "circle" ? -1 : 0,
         yaw === undefined ? e.s.dirX : Math.sin(yaw),
         yaw === undefined ? e.s.dirZ : Math.cos(yaw),
+        1,
       );
       src[i]?.set(e.s.x, e.s.z, e.s.strength * e.w, e.s.speed);
       dir[i]?.set(e.s.dirX, e.s.dirZ, e.s.halfLength, e.s.halfWidth);
     }
     this.drawn = slots.map((e) => ({ id: e.s.id, strength: e.s.strength * e.w }));
-    this.trail.step(slots, Number.isFinite(dt) ? Math.max(0, dt) : 0);
-    const own = slots.find((e) => e.s.foamTrail);
-    if (own?.s.foamTrail)
-      this.foam?.lay(this.trail.path, this.trail.clock, {
-        halfWidth: own.s.halfWidth,
-        halfLength: own.s.halfLength,
-        bowX: own.s.bowX ?? own.s.dirX,
-        bowZ: own.s.bowZ ?? own.s.dirZ,
-        round: own.s.footprint === "circle",
-        strength: own.s.strength * own.w,
-        trail: own.s.foamTrail,
-      });
-    else this.foam?.clear();
+    // A step without a time ends the fades of the slots, but not those of the fleet.
+    const time = Number.isFinite(dt) ? Math.max(0, dt) : 0;
+    const fade = time / WAKE_FADE_S;
+    const { fleet, trail } = this;
+    const owner = trail.step(slots, time, fade, fleet);
+    // The wave along the path takes the place of the owner's straight one.
+    this.inputs.shape.value[owner]?.setW(fleet?.main ? 1 - fleet.lead : 0);
+    fleet?.lay(slots, trail.paths, fade, trail.clock, focusX, focusZ);
   }
 
   setFootprint(texture: THREE.Texture) {

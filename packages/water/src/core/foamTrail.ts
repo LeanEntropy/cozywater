@@ -1,5 +1,5 @@
 import { MathUtils } from "three";
-import type { TrailPoint } from "./wakeTrail.js";
+import type { TrailPoint } from "./pathRecorder.js";
 
 // Foam trail of a fast boat (addWakeSource `foamTrail`): two ribbons of white water, one from each
 // side of the hull, with open water between them.
@@ -132,8 +132,10 @@ export class FoamRibbons {
   readonly look = new Float32Array(FOAM_ROWS * FOAM_CORNERS * 4);
   /** rows in use */
   rows = 0;
-  /** centre x, centre z and size (m) of a square round the ribbons */
-  readonly frame: [number, number, number] = [0, 0, 0];
+  /** left, right, top and bottom (m) */
+  readonly bounds: [number, number, number, number] = [0, 0, 0, 0];
+  /** How much of the foam shows, 0 to 1. */
+  share = 1;
 
   lay(path: readonly TrailPoint[], clock: number, hull: FoamHull): void {
     this.rows = 0;
@@ -202,6 +204,14 @@ export class FoamRibbons {
     this.rows = 0;
   }
 
+  /** Call it once after lay(). */
+  fade(share: number) {
+    this.share = share;
+    if (share === 1) return;
+    for (let i = 0; i < 4 * this.rows * FOAM_CORNERS; i += 4)
+      this.look[i] = (this.look[i] ?? 0) * share;
+  }
+
   private measure() {
     let [left, right, top, bottom] = [Infinity, -Infinity, Infinity, -Infinity];
     for (let i = 0; i < this.rows * FOAM_CORNERS; i++) {
@@ -212,11 +222,7 @@ export class FoamRibbons {
       top = Math.min(top, z);
       bottom = Math.max(bottom, z);
     }
-    if (!this.rows) return;
-    this.frame[0] = (left + right) / 2;
-    this.frame[1] = (top + bottom) / 2;
-    // In steps, so the texels keep their size most of the time.
-    this.frame[2] = 8 * Math.ceil((Math.max(right - left, bottom - top) + 1) / 8);
+    Object.assign(this.bounds, [left, right, top, bottom]);
   }
 
   private row(row: Row, live: TrailPoint, ahead: number, hull: FoamHull) {

@@ -1,46 +1,15 @@
 import * as THREE from "three";
-import { type Travel, travelled } from "./foamTrail.js";
+import type { FoamFleet, Slot } from "./foamFleet.js";
+import { MAX_TRAIL, PathRecorder, spacing, type TrailPoint } from "./pathRecorder.js";
 import type { WakeSource } from "./wakeState.js";
 
-/** uploaded path points (the raft): newest first, the live position at 0. */
-export const MAX_TRAIL = 48;
-/** a trail sample older than this is dropped (s) */
-export const TRAIL_LIFE_S = 9;
-
-/** Points stored by distance alone, with the live one. They set the bow mask and the tail fade,
- * so this limit is separate from MAX_TRAIL. */
-const MAX_ANCHORS = 20;
-const spacing = (speed: number) =>
-  Math.max(1, Math.min(speed * TRAIL_LIFE_S, 54) / (MAX_ANCHORS - 3));
-/** Turns store extra points: every 12 degrees, at least this far apart (m). */
-const BEND_COS = Math.cos((12 * Math.PI) / 180);
-const BEND_M = 0.35;
 /** A turn is felt this far before and after it (m). */
 const EASE_M = 6;
-/** Slower than this (m/s) the hull keeps its last heading. */
-const STEERAGE = 0.3;
-/** A heading that swings by more than 120 degrees at once is a reversal. */
-const REVERSAL_COS = -0.5;
 /** More than 45 degrees between a point's heading and its segment is an abrupt corner. */
 const CORNER_COS = Math.SQRT1_2;
 
-export interface TrailPoint extends Travel {
-  x: number;
-  z: number;
-  /** clock at the time */
-  t: number;
-  speed: number;
-  /** unit direction of travel */
-  dx: number;
-  dz: number;
-  /** stored by distance, not for a bend */
-  anchor: boolean;
-  /** A reversal stores its turning point twice, once per direction. No wake joins the two. */
-  cusp?: boolean;
-}
-
-/** The trail owner's path (the first reserved source with an id: the raft). The live
- * position is prepended to the stored samples on upload. */
+/** The wave along the path of the trail owner: the main boat with a foam trail, else the first
+ * reserved source with an id (the raft). Also records the paths of the other boats, for their foam. */
 export class WakeTrail {
   readonly inputs = {
     uTrail: { value: Array.from({ length: MAX_TRAIL }, () => new THREE.Vector4()) },
@@ -51,96 +20,53 @@ export class WakeTrail {
     uTrailN: { value: 0 },
     uTrailHull: { value: new THREE.Vector4(3, 3, 0, 0) },
   };
-  private trail: TrailPoint[] = [];
-  /** the hull at the last step, with the heading it last had steerage on */
-  private live: TrailPoint | undefined;
-  private steered = false;
-  private trailId: string | null = null;
   /** seconds counted by step() */
   clock = 0;
-  /** the points of the last step, newest first */
-  path: readonly TrailPoint[] = [];
+  /** by source id: the owner and every boat with a foam trail */
+  paths: ReadonlyMap<string, PathRecorder> = new Map();
+  private owner: string | undefined;
 
+  /** Carry the owner's path along with the water. */
   advect(x: number, z: number): void {
-    for (const p of this.live ? [this.live, ...this.trail] : this.trail) {
-      p.x += x;
-      p.z += z;
-    }
+    this.paths.get(this.owner ?? "")?.advect(x, z);
+  }
+  /** The same for any other boat, which can lie in another current. */
+  drift(id: string, x: number, z: number): void {
+    if (id !== this.owner) this.paths.get(id)?.advect(x, z);
   }
   clear(): void {
-    this.trail = [];
-    this.live = undefined;
-    this.steered = false;
+    for (const path of this.paths.values()) path.clear();
   }
 
-  step(slots: readonly { s: WakeSource; w: number }[], dt: number): void {
+  /** `fade` is the part of a fade that passes in this step. Returns the slot of the owner once its
+   * path makes a wave, or -1. */
+  step(slots: readonly Slot[], dt: number, fade: number, fleet: FoamFleet | undefined): number {
     this.clock += dt;
-    let slot = slots.findIndex((e) => e.s.foamTrail && e.s.id);
+    let slot = fleet?.steer(slots, fade) ?? -1;
+    const lead = fleet && slot >= 0 ? fleet.lead : 1;
     if (slot < 0) slot = slots.findIndex((e) => e.s.reserved && e.s.id);
+    // Only these keep a path. All others forget theirs.
+    const paths = new Map<string, PathRecorder>();
+    slots.forEach(({ s }, i) => {
+      if (!s.id || (i !== slot && !fleet?.has(s))) return;
+      const path = this.paths.get(s.id) ?? new PathRecorder();
+      path.step(s, dt, this.clock);
+      paths.set(s.id, path);
+    });
+    this.paths = paths;
     const own = slots[slot];
-    if (!own) {
-      this.clear();
-      this.trailId = null;
-      this.path = [];
-      this.inputs.uTrailN.value = 0;
-      return;
-    }
-    const s = own.s;
-    if (this.trailId !== s.id) {
-      this.clear();
-      this.trailId = s.id as string;
-    }
-    const live = this.record(s, dt);
-    const path = [live];
-    // (skip a stored sample the hull is still sitting on: a zero-length first segment)
-    for (const p of this.trail)
-      if (path.length > 1 || p.cusp || Math.hypot(p.x - s.x, p.z - s.z) >= 0.05) path.push(p);
-    this.path = path;
+    this.owner = own?.s.id;
+    const path = paths.get(this.owner ?? "")?.path ?? [];
+    this.inputs.uTrailN.value = path.length;
+    if (!own) return -1;
+    const { s, w } = own;
     this.upload(path, s);
-    this.inputs.uTrailHull.value.set(s.halfLength, s.halfWidth, s.strength * own.w, slot);
-  }
-
-  /** Store the hull's position when it is due. Returns the live point. */
-  private record(s: WakeSource, dt: number): TrailPoint {
-    const speed = Math.abs(s.speed);
-    const anchor = this.trail.find((p) => p.anchor);
-    const moved = anchor ? Math.hypot(s.x - anchor.x, s.z - anchor.z) : Number.POSITIVE_INFINITY;
-    // a jump (teleport, bookmark): no streak across the lake
-    if (anchor && moved > 12 + speed * 0.5) this.clear();
-    const { trail, live: old, steered } = this;
-    if (speed >= STEERAGE) this.steered = true;
-    const { dx, dz } = old && speed < STEERAGE ? old : { dx: s.dirX, dz: s.dirZ };
-    const at = { x: s.x, z: s.z, t: this.clock, speed, dx, dz };
-    const live = { ...at, ...travelled(old, at, dt), anchor: false };
-    this.live = live;
-    if (old && steered && dx * old.dx + dz * old.dz < REVERSAL_COS) {
-      // The wake fades out at the turning point, because the speed there is 0. A leg too short
-      // to matter is dropped, so a jittering hull does not fill the trail.
-      const cusp = { ...old, speed: 0, anchor: false, cusp: true };
-      if (trail[0] && Math.hypot(old.x - trail[0].x, old.z - trail[0].z) < BEND_M) trail.shift();
-      if (!trail[0]?.cusp) trail.unshift(cusp);
-      trail.unshift({ ...cusp, dx, dz, pace: 0 });
-      live.pace = 0;
-      // Changing gear is not a bend.
-      live.turned = old.turned;
-    }
-    const last = trail[0];
-    const gap = last ? Math.hypot(s.x - last.x, s.z - last.z) : Number.POSITIVE_INFINITY;
-    const due = moved >= spacing(speed);
-    const bent = !!last && dx * last.dx + dz * last.dz <= BEND_COS;
-    if (!last || (gap >= BEND_M && (due || bent))) trail.unshift({ ...live, anchor: !last || due });
-    let anchors = trail.filter((p) => p.anchor).length;
-    for (let p = trail.at(-1); p; p = trail.at(-1)) {
-      const full = trail.length >= MAX_TRAIL || anchors >= MAX_ANCHORS;
-      if (!full && this.clock - p.t <= TRAIL_LIFE_S) break;
-      if (p.anchor) anchors--;
-      trail.pop();
-    }
-    return live;
+    this.inputs.uTrailHull.value.set(s.halfLength, s.halfWidth, s.strength * w * lead, slot);
+    return path.length > 1 ? slot : -1;
   }
 
   private upload(path: readonly TrailPoint[], s: WakeSource) {
-    const { uTrail, uTrailN, uBounds } = this.inputs;
+    const { uTrail, uBounds } = this.inputs;
     let minX = s.x,
       maxX = s.x,
       minZ = s.z,
@@ -163,7 +89,6 @@ export class WakeTrail {
     const wash = 0.8 * s.halfWidth + 0.22 * oldest;
     const pad = Math.max(bow + 4 * sigma, 4 * wash);
     uBounds.value.set(minX - pad, minZ - pad, maxX + pad, maxZ + pad);
-    uTrailN.value = path.length;
     layAxes(path, this.inputs.uTrailAxis.value, spacing(fastest));
   }
 

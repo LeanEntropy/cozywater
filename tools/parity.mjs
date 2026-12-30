@@ -77,8 +77,13 @@ try {
     const trails = await page.evaluate(() => window.foamTrail());
     console.log("WebGPU foam trail", trails);
     // 8-bit levels, the second renderer against the first.
-    for (const { name, peak, max } of trails)
+    for (const { name, peak, max, extra } of trails.results) {
       assert(peak > 50 && max <= 2, "Foam trail mismatch in " + name);
+      assert.equal(extra, 0, "Foam doubles where trails cross in " + name);
+    }
+    assert.deepEqual(trails.sizes, [0, 1024, 2048, 1024, 0]);
+    assert.equal(trails.shaders, 2, "Expected a new shader for the first boat and after the last");
+    assert.deepEqual(trails.left, [0, 0], "The foam map leaked");
     const carried = await page.evaluate(() => window.foam());
     console.log("WebGPU carried foam", carried);
     assert(carried.peak[0] > 0.5 && carried.peak[1] > 0.1, "Expected carried foam");

@@ -1,4 +1,5 @@
 import * as T from "three";
+import { MAX_FOAM_BOATS } from "./foamFleet.js";
 import { type FoamTrail, type FoamTrailOptions, resolveFoamTrail } from "./foamTrail.js";
 import type { WakeSource, WakeState } from "./wakeState.js";
 
@@ -23,10 +24,14 @@ export interface Source {
   strength?: number;
   reserved?: boolean;
   /** Two ribbons of white foam along a fast boat, one on each side from the bow on, and churned
-   * water behind the engine. `true` uses the defaults of {@link FoamTrailOptions}. The trail keeps
-   * a reserved slot. One source at a time can have it: a second one throws. Default false. */
+   * water behind the engine. `true` uses the defaults of {@link FoamTrailOptions}. Up to four
+   * sources can have it. A fifth one throws. The first one added with `reserved: true`, or else the
+   * first one added, is the main boat: it keeps a reserved slot, and its waves bend with its path.
+   * Default false. */
   foamTrail?: boolean | FoamTrailOptions;
 }
+/** A boat with a foam trail that moves faster than this (m/s) has been teleported. */
+const FASTEST = 40;
 type Flow = (x: number, z: number) => { x: number; z: number };
 export class SourceTracker<Field extends WakeState> {
   readonly field: Field;
@@ -54,7 +59,8 @@ export class SourceTracker<Field extends WakeState> {
     const foam = config.foamTrail
       ? resolveFoamTrail(config.foamTrail === true ? true : config.foamTrail)
       : undefined;
-    if (foam && this.field.foam) throw Error("One wake source with a foam trail is supported");
+    if (foam && (this.field.foam?.size ?? 0) >= MAX_FOAM_BOATS)
+      throw Error(`At most ${MAX_FOAM_BOATS} wake sources can have a foam trail`);
     if (config.footprint instanceof T.Texture) {
       if (this.hull || !config.span || config.span <= 0)
         throw Error("One textured hull with a positive span is supported");
@@ -63,13 +69,13 @@ export class SourceTracker<Field extends WakeState> {
     }
     const entry = { config, foam };
     this.entries.set(id, entry);
-    if (foam) this.field.askFoam(true);
+    if (foam) this.field.addFoam(id, !!config.reserved);
     this.time = undefined;
     return {
       remove: () => {
         if (this.entries.get(id) !== entry) return;
         this.entries.delete(id);
-        if (foam) this.field.askFoam(false);
+        if (foam) this.field.removeFoam(id);
         if (this.hull === id) {
           this.hull = undefined;
           this.field.setFootprint(this.fallback);
@@ -84,7 +90,7 @@ export class SourceTracker<Field extends WakeState> {
     const tracked = this.hull ? this.entries.get(this.hull) : undefined;
     const prev = tracked?.last;
     // Metres per second a textured hull can do before a step counts as a teleport.
-    const fastest = tracked?.foam ? 40 : 12;
+    const fastest = tracked?.foam ? FASTEST : 12;
     const jump =
       dt < 0 ||
       dt > 0.5 ||
@@ -122,16 +128,26 @@ export class SourceTracker<Field extends WakeState> {
       const old = entry.last;
       const hull = id === this.hull;
       const current = hull ? drift : flow(p.x, p.z);
+      // A measured speed cannot tell a teleport from a very fast boat, so the step decides.
+      const measured = p.vx === undefined || p.vz === undefined;
+      const jumped =
+        !!entry.foam &&
+        measured &&
+        step > 0 &&
+        !!old &&
+        Math.hypot(p.x - old.x, p.z - old.z) > 1 + FASTEST * step;
+      const from = step && !jumped ? old : undefined;
       const vx =
-        p.vx !== undefined ? p.vx - current.x : step && old ? (p.x - old.x) / step - current.x : 0;
+        p.vx !== undefined ? p.vx - current.x : from ? (p.x - from.x) / step - current.x : 0;
       const vz =
-        p.vz !== undefined ? p.vz - current.z : step && old ? (p.z - old.z) / step - current.z : 0;
+        p.vz !== undefined ? p.vz - current.z : from ? (p.z - from.z) / step - current.z : 0;
       const speed = Math.hypot(vx, vz),
         yaw = p.yaw ?? 0,
         cos = Math.cos(yaw),
         sin = Math.sin(yaw);
       if (hull)
         this.field.pose.set(cos, sin, step && old ? (yaw - (old.yaw ?? 0)) / step : 0, c.span ?? 0);
+      if (entry.foam) this.field.drift(id, current.x * step, current.z * step);
       const moving = speed > (hull ? 0.001 : 0);
       const r = c.radius ?? 0.5;
       // Emit at the water the box actually displaced. Older rings drift with
@@ -166,7 +182,8 @@ export class SourceTracker<Field extends WakeState> {
         dirX: moving ? vx / speed : hull ? -sin : 0,
         dirZ: moving ? vz / speed : hull ? -cos : 1,
         strength: p.strength ?? c.strength ?? 1,
-        reserved: hull || !!c.reserved || !!entry.foam,
+        reserved: hull || !!c.reserved,
+        ...(jumped ? { jumped } : {}),
         ...(entry.foam
           ? { foamTrail: entry.foam, ...(p.yaw !== undefined ? { bowX: sin, bowZ: cos } : {}) }
           : {}),

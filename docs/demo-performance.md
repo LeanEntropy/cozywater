@@ -278,3 +278,22 @@ Height queries on the CPU, median time of one call in Node. The steps were made 
 | Depth and current | Lake `heightAt` | 465 | 369 |
 | Depth and current | River `heightAt` | 543 | 395 |
 | `Floater` | Lake `update` | 2509 | 2052 |
+
+### Several boats with a foam trail
+
+The same GPU, Chrome and method on 2026-12-30: the Powerboat race with four moving boats, of which one, two or all four had a foam trail (`?foam=1`, `2` or `4`). Median GPU times in ms on High, where "All passes" adds up the mirror, wake, foam map and water of each frame.
+
+| Renderer | Boats with foam | Foam map | Water pass | All passes, median | All passes, p95 |
+|:---|---:|---:|---:|---:|---:|
+| WebGL2 | 1 | 0.080 | 1.466 | 1.794 | 1.861 |
+| WebGL2 | 2 | 0.163 | 1.463 | 1.847 | 1.946 |
+| WebGL2 | 4 | 0.197 | 1.470 | 1.922 | 2.061 |
+| WebGPU | 1 | 0.081 | 2.004 | 2.301 | 2.331 |
+| WebGPU | 2 | 0.155 | 2.005 | 2.365 | 2.442 |
+| WebGPU | 4 | 0.181 | 2.005 | 2.410 | 2.472 |
+
+- Four boats take 0.11 to 0.13 ms more than one, and on Medium 0.10 (WebGPU) to 0.18 ms (WebGL2). The water pass costs the same, since it still reads one map.
+- On the CPU, `water.update` takes 0.4 to 0.7 ms longer with four trails than with one.
+- The foam map takes 6 MB for one boat and 22 MB for two to four.
+- In the Fast boat example, which has one boat, the build before and after this change took the same time on both renderers.
+- On WebGL2 the water pass took about 1.1 ms in some frames and 1.47 ms in most, in shares that changed from run to run. Its mean therefore varied by 5 to 13% between equal runs, above the 2% aimed for, and the table shows medians over all pairs. The WebGPU runs stayed within 0.2%.

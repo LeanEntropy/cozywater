@@ -786,7 +786,7 @@ export function surface(
   let wallVersion = sim.walls.version;
   /** Like the walls, the foam trail is compiled in only while a source asks for it. */
   function drawFoamTrail(renderer: WebGPURenderer) {
-    if (field.foam !== trail?.geometry.ribbons) {
+    if (field.foam !== trail?.sheet.fleet) {
       trail?.dispose();
       trail = field.foam && new FoamTrailMap(field.foam);
       build();

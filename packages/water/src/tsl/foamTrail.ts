@@ -16,16 +16,14 @@ import {
 } from "three/tsl";
 import {
   Color,
-  Mesh,
   type Node,
   NodeMaterial,
   OrthographicCamera,
   RenderTarget,
-  Scene,
   type WebGPURenderer,
 } from "three/webgpu";
-import { FOAM_TEXELS, FoamGeometry, foamBlending, foamSampling } from "../core/foamGeometry.js";
-import type { FoamRibbons } from "../core/foamTrail.js";
+import type { FoamFleet } from "../core/foamFleet.js";
+import { FoamSheet, foamBlending, foamSampling } from "../core/foamGeometry.js";
 
 type Scalar = Node<"float">;
 type Point = Node<"vec2">;
@@ -109,18 +107,18 @@ const streaks = (place: Node<"vec4">, look: Node<"vec4">) =>
 
 /** Draws the foam ribbons (core/foamTrail.ts) from above into a map for the surface. */
 export class FoamTrailMap {
-  readonly target = new RenderTarget(FOAM_TEXELS, FOAM_TEXELS, foamSampling);
-  readonly geometry: FoamGeometry;
-  private readonly scene = new Scene();
+  readonly target: RenderTarget;
+  readonly sheet: FoamSheet;
   private readonly camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly material = new NodeMaterial();
   private readonly clear = new Color();
   private readonly window;
   private readonly map;
-  constructor(ribbons: FoamRibbons) {
+  constructor(fleet: FoamFleet) {
+    this.target = new RenderTarget(fleet.texels, fleet.texels, foamSampling);
     this.target.texture.name = "foam-trail";
-    this.geometry = new FoamGeometry(ribbons);
-    this.window = uniform(this.geometry.window);
+    this.sheet = new FoamSheet(fleet, this.material);
+    this.window = uniform(this.sheet.window);
     this.map = texture(this.target.texture);
     const place = attribute<"vec4">("place", "vec4"),
       look = attribute<"vec4">("look", "vec4");
@@ -129,9 +127,6 @@ export class FoamTrailMap {
     // Row 0 of a target is its top here, and the lowest z as in the other maps.
     this.material.vertexNode = vec4(at.x, at.y.negate(), 0, 1);
     this.material.fragmentNode = streaks(varying(place), varying(look));
-    const mesh = new Mesh(this.geometry, this.material);
-    mesh.frustumCulled = false;
-    this.scene.add(mesh);
   }
   /** x white foam, y pale water round it, z where the ribbons replace the soft wash. */
   read(p: Point) {
@@ -143,24 +138,30 @@ export class FoamTrailMap {
       .mul(step(float(0), inside.x.min(inside.y)));
   }
   render(renderer: WebGPURenderer) {
-    if (!this.geometry.refresh()) return;
+    const { texels } = this.sheet.fleet;
+    this.target.setSize(texels, texels);
+    if (!this.sheet.refresh()) return;
     const target = renderer.getRenderTarget(),
       face = renderer.getActiveCubeFace(),
       mip = renderer.getActiveMipmapLevel(),
-      alpha = renderer.getClearAlpha();
+      alpha = renderer.getClearAlpha(),
+      { autoClear, autoClearColor } = renderer;
     renderer.getClearColor(this.clear);
     try {
       renderer.setRenderTarget(this.target);
       renderer.setClearColor(0, 0);
-      renderer.render(this.scene, this.camera);
+      // A host can turn these off. Then the foam of all frames would pile up.
+      renderer.autoClear = renderer.autoClearColor = true;
+      renderer.render(this.sheet, this.camera);
     } finally {
+      Object.assign(renderer, { autoClear, autoClearColor });
       renderer.setRenderTarget(target, face, mip);
       renderer.setClearColor(this.clear, alpha);
     }
   }
   dispose() {
     this.target.dispose();
-    this.geometry.dispose();
+    this.sheet.dispose();
     this.material.dispose();
   }
 }

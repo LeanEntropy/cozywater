@@ -86,7 +86,7 @@ The flagship demos follow a rubber duck from a misty mountain tarn through glass
 | [![Pine Island](docs/media/demo-island.jpg)<br>Pine Island](https://leanentropy.github.io/cozywater/island/) | [![Duckling Cove](docs/media/demo-wade.jpg)<br>Duckling Cove](https://leanentropy.github.io/cozywater/demos/wade/) | [![Hello Water](docs/media/demo-hello-water.jpg)<br>Hello Water](https://leanentropy.github.io/cozywater/hello-water/) |
 |:---:|:---:|:---:|
 | [![The floating box](docs/media/demo-pond-floating-box.jpg)<br>The floating box](https://leanentropy.github.io/cozywater/pond-floating-box/) | [![Island shallows](docs/media/demo-lake-shore-sdf.jpg)<br>Island shallows](https://leanentropy.github.io/cozywater/lake-shore-sdf/) | [![Following the current](docs/media/demo-river.jpg)<br>Following the current](https://leanentropy.github.io/cozywater/river/) |
-| [![Hexa Block](docs/media/demo-walls.jpg)<br>Hexa Block](https://leanentropy.github.io/cozywater/walls/) | [![Fast boat](docs/media/demo-boat.jpg)<br>Fast boat](https://leanentropy.github.io/cozywater/boat/) | |
+| [![Hexa Block](docs/media/demo-walls.jpg)<br>Hexa Block](https://leanentropy.github.io/cozywater/walls/) | [![Fast boat](docs/media/demo-boat.jpg)<br>Fast boat](https://leanentropy.github.io/cozywater/boat/) | [![Powerboat race](docs/media/demo-race.jpg)<br>Powerboat race](https://leanentropy.github.io/cozywater/race/) |
 
 ## 📸 Examples
 
@@ -175,7 +175,7 @@ Leave a white foam trail behind a fast boat. Use this in place of the wake sourc
 water.addWakeSource({ object: boat, footprint: "box", radius: 0.7, halfLength: 1.9, foamTrail: true });
 ```
 
-Speeds, lifetime and strength are options. See [the foam trail settings](docs/concepts.md#foam-trail-of-a-fast-boat).
+Up to four boats can have one. Speeds, lifetime and strength are options. See [the foam trail settings](docs/concepts.md#foam-trail-of-a-fast-boat).
 
 Add interactive ripples around the player (0.3.0)
 

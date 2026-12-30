@@ -1006,12 +1006,12 @@ vec3 airLight(vec3 fog,vec3 viewDir,vec3 lightDir){return fog;}`,
   /** the foam trail's map (undefined: none, and nothing of it is compiled). */
   setFoamTrail(map?: {
     target: { texture: THREE.Texture };
-    geometry: { window: THREE.Vector4 };
+    sheet: { window: THREE.Vector4 };
   }): void {
     const { CW_FOAM_TRAIL, ...defines } = this.defines;
     if (map) {
       this.u<THREE.Texture | null>("tFoamTrail").value = map.target.texture;
-      this.u<THREE.Vector4>("uFoamTrail").value = map.geometry.window;
+      this.u<THREE.Vector4>("uFoamTrail").value = map.sheet.window;
       Object.assign(defines, { CW_FOAM_TRAIL: 1 });
     } else if (!CW_FOAM_TRAIL) return;
     this.defines = defines;

@@ -44,7 +44,8 @@ function boat(foamTrail = true, more = {}) {
   return { water, handle, config, sail, at };
 }
 /** Rows newest first: the two ribbons' middles, the most foam in the row and its age (0..1). */
-function rows({ field: { foam } }) {
+function rows({ field }) {
+  const foam = field.foam?.ribbons[0];
   return Array.from({ length: foam?.rows ?? 0 }, (_, row) => {
     const corner = (c) => 4 * (row * FOAM_CORNERS + c);
     const middle = (c) =>
@@ -117,7 +118,7 @@ test("foam thins out as the boat stops, and none is left a lifetime later", () =
 
 /** The ribbons seen from the boat: metres ahead of its middle and to its side, and half widths. */
 function alongside({ water, at }, yaw = at.heading) {
-  const { look } = water.field.foam;
+  const [{ look }] = water.field.foam.ribbons;
   return rows(water).flatMap(({ sides }, row) =>
     sides.map(([x, z], k) => {
       const c = 4 * (row * FOAM_CORNERS + 2 * k);
@@ -221,13 +222,9 @@ test("a lifetime longer than the recorded path ends softly", () => {
   });
 });
 
-test("a second foam trail and settings that make no sense throw", () => {
-  const { water, handle, config } = boat();
+test("settings that make no sense throw", () => {
+  const { water, config } = boat();
   const other = { ...config, id: "other" };
-  assert.throws(() => water.addWakeSource(other), /One wake source with a foam trail/);
-  water.addWakeSource({ ...other, foamTrail: false }).remove();
-  handle.remove();
-  water.addWakeSource(other).remove();
   for (const foamTrail of [
     { strength: 1.5 },
     { strength: -1 },
@@ -254,4 +251,27 @@ test("replacing a source under its own id keeps the trail and its shader", () =>
   assert.equal(water.field.foam, ribbons);
   assert(Math.abs(rows(water).length - before.length) <= 2);
   assert(Math.abs(most(rows(water)) - 0.5) < 0.01);
+});
+
+test("a boat with a measured speed leaves no streak when it teleports", () => {
+  const b = boat();
+  // Only the place is known, as with `object` or a pose without vx and vz.
+  b.config.pose = () => ({ x: b.at.x, z: b.at.z });
+  assert(most(b.sail(4, 6)) > 0.99);
+  const length = () => {
+    const xs = rows(b.water).flatMap(({ sides }) => sides.map(([x]) => x));
+    return Math.max(...xs) - Math.min(...xs);
+  };
+  const before = length();
+  // The largest step that still counts as sailing: 1 m and 40 m/s.
+  b.at.x += 1.5;
+  b.sail(STEP, 6);
+  assert(length() > before, "Expected the trail to go on");
+  b.at.x += 30;
+  b.sail(STEP, 6);
+  assert.equal(b.water.field.trailCount, 1);
+  assert.equal(b.water.field.foam.rows, 0);
+  b.sail(1, 6, 0, () => assert(b.water.field.foam.rows === 0 || length() < 11, "Expected no streak"));
+  assert(most(b.sail(3, 6)) > 0.99);
+  assert(Math.abs(length() - before) < 0.5);
 });
