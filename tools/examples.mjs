@@ -15,6 +15,7 @@ const input = [
   "lookdev-shallows",
   "walls",
   "boat",
+  "race",
   "bench/idle",
 ].map((name) => resolve("examples", name, "index.html"));
 const config = {

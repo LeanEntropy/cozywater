@@ -131,6 +131,8 @@ boat(player, { reserved: true });
 for (const rival of rivals.slice(0, 3)) boat(rival);
 ```
 
+See [the race example](../examples/race/main.ts).
+
 - Where trails cross, the stronger foam shows. It does not add up.
 - One of them is the main boat: the first one added with `reserved: true`, or else the first one added. Only its waves bend with its path, and only it keeps a wake slot whatever else is on the water. The others have foam that follows their path and a short, straight wave. Add the player's boat with `reserved: true` before the first `water.update`. While a main boat has a wake slot, a boat added later does not take over.
 - If the main boat is removed, hidden or out of range, the next boat with a slot takes over, and its waves change over a quarter of a second. It stays the main boat when the first one returns.

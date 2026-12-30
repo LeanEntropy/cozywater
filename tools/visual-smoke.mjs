@@ -245,7 +245,8 @@ async function smoke(page, issues) {
       assert.equal(contact, tier === "High", `${name} ${tier} contact foam`);
     }
     // The boat sets out from rest. Look at it once it is fast and has a trail: 5 s in.
-    if (name === "boat")
+    const boats = name === "boat" || name === "race";
+    if (boats)
       await page.waitForFunction(() => {
         const { water } = window.demo;
         return water.debugState().time > 5 && water.sources.field.foam.rows > 25;
@@ -255,9 +256,8 @@ async function smoke(page, issues) {
     console.log(name, state.gpu, state.cold, state.frameRun, state.passes, stats);
     assert.deepEqual(issues, []);
     assert(stats.error === 0 && stats.deviation > 5 && stats.water > 1000);
-    // The pond box makes soft ripples without foam, so only the shore scenes must show some.
-    // The boat has no shore, but leaves a foam trail.
-    if (name === "boat") assert(stats.foam > 0, JSON.stringify(stats));
+    // The pond box makes soft ripples without foam. The boats have no shore, but foam trails.
+    if (boats) assert(stats.foam > 0, JSON.stringify(stats));
     else if (name !== "pond-floating-box")
       assert(
         stats.foam > 0 && stats.sheet > 0 && stats.shallow > 0 && stats.deep > 0,
