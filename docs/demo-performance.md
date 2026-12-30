@@ -268,7 +268,9 @@ NVIDIA GeForce RTX 3070 Laptop GPU, driver 555.97, Chrome on Windows, 2026-12-30
 | WebGPU water pass, no foam reads without foam | River | 1.055 | 1.053 | 0.002 |
 | WebGPU water pass, no foam reads without foam | Island | 2.464 | 2.359 | 0.105 |
 
-Golden Beach has no result: the GPU overheated during its runs, and the times of the old build alone varied by 33%.
+One fix costs time instead. WebGPU now draws shallow water along a beach as bright as WebGL2 does. On High that adds 0.040 ms per frame in the Lake, 0.013 ms in Golden Beach and 0.008 ms on idle water, from four pairs of runs.
+
+In the table above, Golden Beach has no result: the GPU overheated during its runs, and the times of the old build alone varied by 33%.
 
 Height queries on the CPU, median time of one call in Node. The steps were made and measured one after the other.
 

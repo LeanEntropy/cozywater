@@ -61,6 +61,7 @@
 
 **🚣 Motion**
 - **Wakes** behind boats and boxes, with optional [interactive ripples](docs/interactive.md), splashes and bow waves on WebGL2 and WebGPU.
+- **Foam trails** behind up to four fast boats at once. The white ribbons follow each boat through its turns, then break up and fade.
 - **Solid objects answer the waves.** Posts, rocks and blocks send out ripples that start in the object's shape and round out as they spread. Bigger waves make bigger ripples, still water makes none.
 - **Slow floating objects** can make soft bow ripples with the interactive ripple patch. See `bowRipples` in [the example props](examples/props.ts), used by [the floating box](examples/pond-floating-box/main.ts).
 - **Buoyancy:** `Floater` tilts and bobs objects on the same swell the shader draws.
@@ -196,6 +197,12 @@ water.addObstacle({ x: 2, z: 0, radius: 0.3, reflect: 0.5 }); // a round post or
 water.addObstacle({ x: -4, z: 1, halfWidth: 1, halfLength: 2, yaw: 0.4, reflect: 0.5 }); // a box
 const block = water.addObstacle({ x: 0, z: -8, outline: [[-3, -2], [3, -2], [0, 3]], reflect: 0.5 });
 block.remove(); // when it leaves the water
+```
+
+Raise or lower the water. This needs open water or a `heightmap` or `mesh` shore, see [moving the water level](docs/shore.md#moving-the-water-level):
+
+```js
+await water.setLevel(1.2, { over: 20 }); // rises to 1.2 m in 20 seconds
 ```
 
 Change the mood:

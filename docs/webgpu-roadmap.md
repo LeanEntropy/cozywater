@@ -1,6 +1,6 @@
-# Using WebGPU in CozyWater 0.2.0
+# Using WebGPU in CozyWater
 
-The 0.2.0 development build provides a separate `cozywater/webgpu` entry for three.js r187. The published 0.1.0 release and the default `cozywater` entry use WebGL2.
+Import from `cozywater/webgpu` to draw the water with three.js' `WebGPURenderer`. The default `cozywater` entry uses WebGL2. Both have the same features and settings. The examples are tested in Chrome, and since 0.4.4 they also run in Firefox 162 on Windows with WebGPU switched on.
 
 ## Run a demo
 

@@ -1,6 +1,6 @@
 # Cozywater
 
-Stylized, cozy water for [three.js](https://threejs.org), on WebGL2 and WebGPU (TSL): waves that run up the beach, foam around rocks, soft reflections, boat wakes, floating objects and river currents.
+Stylized, cozy water for [three.js](https://threejs.org), on WebGL2 and WebGPU (TSL): waves that run up the beach, foam around rocks, soft reflections, boat wakes and foam trails, tides, floating objects and river currents.
 
 [Live demos](https://leanentropy.github.io/cozywater/) · [Getting started](https://github.com/LeanEntropy/cozywater/blob/main/docs/getting-started.md) · [Guide](https://github.com/LeanEntropy/cozywater/blob/main/docs/concepts.md) · [API](https://github.com/LeanEntropy/cozywater/blob/main/docs/api/README.md) · [Changelog](https://github.com/LeanEntropy/cozywater/blob/main/CHANGELOG.md)
 
@@ -32,6 +32,6 @@ renderer.setAnimationLoop((now) => {
 });
 ```
 
-The [project page](https://github.com/LeanEntropy/cozywater#readme) shows floating objects, wakes, foam trails, shores and ripples around solid objects.
+The [project page](https://github.com/LeanEntropy/cozywater#readme) shows floating objects, wakes, foam trails for up to four boats, shores, a changing water level and ripples around solid objects.
 
 MIT licensed.
