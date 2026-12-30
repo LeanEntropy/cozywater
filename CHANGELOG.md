@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A more exact waterline. With a heightmap or mesh shore the distance to the shore now starts where the ground really meets the water, between two samples of the map. Before, it was off by up to half a sample. On an even beach at one sample per metre the error near the shore falls from as much as 0.5 m to about 0.05 m, so foam and run-up follow the sand more closely and lose their steps. On rough ground the gain is smaller. Walls and steps stay as they were, and so do supplied distance grids. Drawing costs the same. Baking takes nearly twice as long, mostly in the worker: about 9 instead of 5 ms for 128 x 128 samples, 100 instead of 60 ms for 512 x 512. A pre-baked file loads as before and keeps its old shoreline until you bake it again, with a `sample` that returns a negative depth on dry land.
+
 ## 0.4.3 (2026-12-28)
 
 - Cozywater is on npm: `npm install cozywater three`. The code is the same as in 0.4.2.

@@ -14,6 +14,14 @@
 
 ***
 
+### depth?
+
+> `optional` **depth?**: `Float32Array`\<`ArrayBuffer`\>
+
+Signed depth (m) of every sample. Places the waterline between the samples.
+
+***
+
 ### mask
 
 > **mask**: `Uint8Array`\<`ArrayBuffer`\>

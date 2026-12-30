@@ -47,6 +47,8 @@ Depth measures the vertical gap from the water level to the bed. Signed shore di
 
 The engine samples the height function on the host and sends the mask to an inline worker for the distance transform. A browser content policy that blocks blob workers needs a compatible `shore.worker` factory. The [bake API](api/bake/README.md) also accepts a mesh or mesh array, a supplied distance grid or a baked map URL. Mesh sampling uses the highest projected triangle. Vertical faces have no projected area. Explicit terrain resolution is metres per sample, so 0.5 means two samples per metre. Use integer sample counts on both axes.
 
+The waterline lies between the samples of the map: where the ground is even, the depth and slope around it give its place to a few centimetres. At a wall, a step or a sharp bend the samples cannot tell, and the shore stays halfway between the wet and the dry one. For a baked map, let the function you pass to `bakeWaterMaps` return a negative depth above the water to get the same waterline. With 0 there, the shore stays on the samples.
+
 For a supplied SDF, provide `sdf`, `width`, `height` and an increasing `range`. Float values are metres. Bytes span the given range. A supplied field uses a 1:1 depth approximation. Choose a height function if the profile of the submerged bed matters.
 
 ## What moves

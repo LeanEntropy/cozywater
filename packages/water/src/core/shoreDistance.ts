@@ -1,7 +1,9 @@
+import { refineShore, shoreOffsets } from "./shoreOffsets.js";
 import { boreEnergy, runUp, surfClock } from "./surf.js";
 // Squared Euclidean distance by separable lower envelopes of parabolas.
 // A finite sentinel handles scan lines containing no sites.
-export function shoreDistance(wet: Uint8Array, width: number, step = 1) {
+// With the signed depth (m) of every sample the waterline is placed between the samples.
+export function shoreDistance(wet: Uint8Array, width: number, step = 1, depth?: Float32Array) {
   const height = wet.length / width;
   const n = Math.max(width, height);
   const sites = new Int32Array(n),
@@ -9,6 +11,10 @@ export function shoreDistance(wet: Uint8Array, width: number, step = 1) {
     f = new Float64Array(n);
   const d = new Float32Array(wet.length),
     result = new Uint8Array(wet.length);
+  // The nearest site of every sample, followed only to look up its offset.
+  const offsets = depth && shoreOffsets(depth, wet, width);
+  const nearest = new Int32Array(offsets ? wet.length : 0),
+    owners = new Int32Array(offsets ? n : 0);
   function line(offset: number, stride: number, count: number) {
     let k = 0;
     sites[0] = 0;
@@ -28,20 +34,27 @@ export function shoreDistance(wet: Uint8Array, width: number, step = 1) {
       starts[k] = cross;
       starts[k + 1] = Infinity;
     }
+    if (offsets) for (let q = 0; q < count; q++) owners[q] = nearest[offset + q * stride] ?? 0;
     k = 0;
     for (let q = 0; q < count; q++) {
       while ((starts[k + 1] ?? 0) < q) k++;
       const i = sites[k] ?? 0;
       d[offset + q * stride] = (f[i] ?? 0) + (q - i) ** 2;
+      if (offsets) nearest[offset + q * stride] = owners[i] ?? 0;
     }
   }
   for (const target of [0, 1]) {
     for (let i = 0; i < wet.length; i++) d[i] = wet[i] === target ? 0 : 1e9;
+    for (let i = 0; i < nearest.length; i++) nearest[i] = i;
     for (let j = 0; j < height; j++) line(j * width, 1, width);
     for (let i = 0; i < width; i++) line(i, width, height);
     for (let i = 0; i < wet.length; i++)
       if (wet[i] !== target) {
-        const distance = (Math.sqrt(d[i] ?? 0) - 0.5) * step * (target ? -1 : 1);
+        const gap = Math.sqrt(d[i] ?? 0);
+        const placed = offsets
+          ? refineShore(gap, offsets[nearest[i] ?? 0] ?? NaN, offsets[i] ?? NaN)
+          : gap - 0.5;
+        const distance = placed * step * (target ? -1 : 1);
         result[i] = Math.round(Math.max(0, Math.min(1, (distance + 4) / 32)) * 255);
       }
   }

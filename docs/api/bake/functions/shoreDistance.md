@@ -6,7 +6,7 @@
 
 # Function: shoreDistance()
 
-> **shoreDistance**(`wet`, `width`, `step?`): `Uint8Array`\<`ArrayBuffer`\>
+> **shoreDistance**(`wet`, `width`, `step?`, `depth?`): `Uint8Array`\<`ArrayBuffer`\>
 
 ## Parameters
 
@@ -15,6 +15,7 @@
 | `wet` | `Uint8Array` | `undefined` |
 | `width` | `number` | `undefined` |
 | `step?` | `number` | `1` |
+| `depth?` | `Float32Array`\<`ArrayBufferLike`\> | `undefined` |
 
 ## Returns
 

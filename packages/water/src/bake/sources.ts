@@ -19,7 +19,7 @@ export interface BakeOptions {
   /** Max absolute velocity of one component, in m/s. Also set look.flowSpeed to this value. */
   flowScale?: number;
   shade?: Surface;
-  /** Optional worker entry for the distance transform. Only the mask crosses the boundary. */
+  /** Optional worker entry for the distance transform. The mask and the signed depth cross the boundary. */
   worker?: () => Worker;
 }
 
@@ -76,9 +76,11 @@ export interface DistanceJob {
   mask: Uint8Array<ArrayBuffer>;
   width: number;
   density: number;
+  /** Signed depth (m) of every sample. Places the waterline between the samples. */
+  depth?: Float32Array<ArrayBuffer>;
 }
-export function distanceJob({ mask, width, density }: DistanceJob) {
-  return shoreDistance(mask, width, 1 / density);
+export function distanceJob({ mask, width, density, depth }: DistanceJob) {
+  return shoreDistance(mask, width, 1 / density, depth);
 }
 async function transform(job: DistanceJob, worker?: Worker) {
   if (!worker) return distanceJob(job);
@@ -88,7 +90,7 @@ async function transform(job: DistanceJob, worker?: Worker) {
       worker.onmessage = (event) => resolve(event.data);
       worker.onerror = (event) => reject(Error(event.message));
       worker.onmessageerror = () => reject(Error("Unreadable distance field"));
-      worker.postMessage(job, [job.mask.buffer]);
+      worker.postMessage(job, [job.mask.buffer, ...(job.depth ? [job.depth.buffer] : [])]);
     });
     if (!(result instanceof Uint8Array) || result.length !== count)
       throw Error("Invalid distance field");
@@ -134,20 +136,23 @@ export async function loadWaterMaps(rect: MapRect, options: BakeOptions = {}) {
         ? raster(rect, Array.isArray(source.mesh) ? source.mesh : [source.mesh], density)
         : undefined;
   const mask = new Uint8Array(w * h);
+  const signed = new Float32Array(ground ? w * h : 0);
   let i = 0;
   const tex = bakeWaterMap(
     rect,
     w,
     (x, z) => {
-      let depth = ground ? Math.min(MAP_DEPTH_RANGE, level - ground(x, z)) : MAP_DEPTH_RANGE;
+      const below = ground ? level - ground(x, z) : MAP_DEPTH_RANGE;
+      let depth = Math.min(MAP_DEPTH_RANGE, below);
       if (sdf) {
         const raw = sdf.sdf[i] ?? 0;
         depth = sdf.sdf instanceof Uint8Array ? T.MathUtils.lerp(...sdf.range, raw / 255) : raw;
       }
       if (!Number.isFinite(depth)) throw Error("Invalid shore sample");
+      if (ground) signed[i] = below;
       mask[i++] = sdf
         ? Math.round(255 * T.MathUtils.clamp((depth + 4) / 32, 0, 1))
-        : Number(depth >= MAP_DEPTH_RANGE / 510);
+        : Number(depth > 0);
       const [u, v] = options.flow?.(x, z) ?? [0, 0];
       const sun = options.shade?.(x, z) ?? 1;
       if (![u, v, sun].every(Number.isFinite) || Math.max(Math.abs(u), Math.abs(v)) > flowScale)
@@ -156,7 +161,8 @@ export async function loadWaterMaps(rect: MapRect, options: BakeOptions = {}) {
     },
     h,
   );
-  const d = sdf ? mask : await transform({ mask, width: w, density }, options.worker?.());
+  const job = { mask, width: w, density, ...(ground ? { depth: signed } : {}) };
+  const d = sdf ? mask : await transform(job, options.worker?.());
   const shore = new T.DataTexture(shoreField(d, w, density), w, h, T.RGBAFormat);
   shore.magFilter = shore.minFilter = T.LinearFilter;
   shore.needsUpdate = true;

@@ -162,7 +162,7 @@ Needs a tier with a foam map (Medium and up) and enough wind or swell to break.
 
 > `optional` **worker?**: () => `Worker`
 
-Optional worker entry for the distance transform. Only the mask crosses the boundary.
+Optional worker entry for the distance transform. The mask and the signed depth cross the boundary.
 
 #### Returns
 

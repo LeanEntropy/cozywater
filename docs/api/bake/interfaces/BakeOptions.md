@@ -63,7 +63,7 @@ Max absolute velocity of one component, in m/s. Also set look.flowSpeed to this 
 
 > `optional` **worker?**: () => `Worker`
 
-Optional worker entry for the distance transform. Only the mask crosses the boundary.
+Optional worker entry for the distance transform. The mask and the signed depth cross the boundary.
 
 #### Returns
 

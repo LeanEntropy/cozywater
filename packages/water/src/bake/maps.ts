@@ -21,14 +21,21 @@ function cells(rect: MapRect) {
     throw Error("Invalid water bounds");
   return w * h;
 }
-// Format v1: RGBA map followed by one and two samples per metre of signed distance.
+// Format v1: RGBA map followed by one and two samples per metre of signed distance. Negative
+// depths on dry land place the waterline between the samples. Clamped to 0 it follows them.
 export function bakeWaterMaps(
   rect: MapRect,
   sample: (x: number, z: number) => WaterMapSample,
   wetAt = (x: number, z: number) => sample(x, z).depth > 0,
 ) {
-  cells(rect);
-  const tex = bakeWaterMap(rect, rect.sizeX, sample, rect.sizeZ);
+  const depth = new Float32Array(cells(rect));
+  let next = 0;
+  const record = (x: number, z: number) => {
+    const s = sample(x, z);
+    depth[next++] = s.depth;
+    return s;
+  };
+  const tex = bakeWaterMap(rect, rect.sizeX, record, rect.sizeZ);
   // One release blob for both resolutions. Refine the wet boundary only.
   const w = rect.sizeX,
     h = rect.sizeZ,
@@ -36,19 +43,23 @@ export function bakeWaterMaps(
   const bytes = new Uint8Array(9 * n);
   bytes.set(tex.image.data as Uint8Array);
   const wet = new Uint8Array(n);
-  for (let i = 0; i < n; i++) wet[i] = Number((bytes[i * 4] ?? 0) > 0);
-  const base = shoreDistance(wet, w);
+  for (let i = 0; i < n; i++) wet[i] = Number((depth[i] ?? 0) > 0);
+  const base = shoreDistance(wet, w, 1, depth);
   bytes.set(base, 4 * n);
-  const fine = new Uint8Array(n * 4);
+  const fine = new Uint8Array(n * 4),
+    fineDepth = new Float32Array(n * 4).fill(NaN);
   for (let j = 0; j < h * 2; j++)
     for (let i = 0; i < w * 2; i++) {
       const k = (j >> 1) * w + (i >> 1);
-      fine[j * w * 2 + i] =
-        Math.abs((base[k] ?? 0) - 32) < 16
-          ? Number(wetAt(rect.x0 + (i + 0.5) / 2, rect.z0 + (j + 0.5) / 2))
-          : (wet[k] ?? 0);
+      const o = j * w * 2 + i;
+      fine[o] = wet[k] ?? 0;
+      if (Math.abs((base[k] ?? 0) - 32) >= 16) continue;
+      const x = rect.x0 + (i + 0.5) / 2,
+        z = rect.z0 + (j + 0.5) / 2;
+      fine[o] = Number(wetAt(x, z));
+      fineDepth[o] = sample(x, z).depth;
     }
-  bytes.set(shoreDistance(fine, w * 2, 0.5), 5 * n);
+  bytes.set(shoreDistance(fine, w * 2, 0.5, fineDepth), 5 * n);
   return bytes;
 }
 
