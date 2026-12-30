@@ -255,3 +255,26 @@ test("replacing a source under its own id keeps the trail and its shader", () =>
   assert(Math.abs(rows(water).length - before.length) <= 2);
   assert(Math.abs(most(rows(water)) - 0.5) < 0.01);
 });
+
+test("a boat with a measured speed leaves no streak when it teleports", () => {
+  const b = boat();
+  // Only the place is known, as with `object` or a pose without vx and vz.
+  b.config.pose = () => ({ x: b.at.x, z: b.at.z });
+  assert(most(b.sail(4, 6)) > 0.99);
+  const length = () => {
+    const xs = rows(b.water).flatMap(({ sides }) => sides.map(([x]) => x));
+    return Math.max(...xs) - Math.min(...xs);
+  };
+  const before = length();
+  // The largest step that still counts as sailing: 1 m and 40 m/s.
+  b.at.x += 1.5;
+  b.sail(STEP, 6);
+  assert(length() > before, "Expected the trail to go on");
+  b.at.x += 30;
+  b.sail(STEP, 6);
+  assert.equal(b.water.field.trailCount, 1);
+  assert.equal(b.water.field.foam.rows, 0);
+  b.sail(1, 6, 0, () => assert(b.water.field.foam.rows === 0 || length() < 11, "Expected no streak"));
+  assert(most(b.sail(3, 6)) > 0.99);
+  assert(Math.abs(length() - before) < 0.5);
+});

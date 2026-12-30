@@ -31,6 +31,8 @@ export interface WakeSource {
   /** Where the bow points, for the foam. Default: the direction of travel. */
   bowX?: number;
   bowZ?: number;
+  /** It was moved to another place since the last step: its path starts again here. */
+  jumped?: boolean;
 }
 
 /** slots kept for the raft and the swimmer, whatever else is on the water */

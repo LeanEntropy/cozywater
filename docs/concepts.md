@@ -117,7 +117,7 @@ Limits:
 - One source at a time can have a foam trail. A second one throws. Remove the first one to hand the trail over. This source also takes the wake that follows the travelled path, before any other reserved source.
 - Settings are read when the source is added. To change them, call `remove()` and add the source again with the same `id` in the same frame. Its trail goes on.
 - The recorded path is about 60 m long, and shorter in long tight turns. A trail that would be longer fades out at its end. With the default `lifetime` that happens above about 25 m/s.
-- For a textured hull, a step faster than 40 m/s counts as a teleport and clears the trail. Without `foamTrail` that limit is 12 m/s.
+- For a textured hull, a step faster than 40 m/s counts as a teleport and clears the trail. Without `foamTrail` that limit is 12 m/s. For any other boat whose speed is measured from its movement, a step of more than 1 m plus 40 m/s does the same.
 - The first source with a foam trail recompiles the water shader once. Add it while the scene loads.
 
 ## Lighting and reflections

@@ -86,7 +86,7 @@ export class WakeTrail {
       return;
     }
     const s = own.s;
-    if (this.trailId !== s.id) {
+    if (this.trailId !== s.id || s.jumped) {
       this.clear();
       this.trailId = s.id as string;
     }
