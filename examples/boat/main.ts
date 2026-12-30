@@ -109,7 +109,7 @@ start((_, dt) => {
   float.update(pilot, yaw(), dt);
   hull.position.set(pilot.x, float.y, pilot.z);
   hull.rotation.set(float.pitch, yaw(), float.roll, "YXZ");
-  trim.update(pilot.speed, dt);
+  trim.update(pilot.speed, dt, yaw());
   trim.apply(hull);
   // The view follows a little behind the boat, where the trail is.
   aim.set(pilot.x - 1.6 * Math.cos(pilot.heading), 0, pilot.z - 1.6 * Math.sin(pilot.heading));
