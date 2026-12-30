@@ -13,10 +13,12 @@ const input = [
   "demos/tarn/shallows",
   "demos/tarn/beach",
   "lookdev-shallows",
-  "tide",
   "walls",
   "boat",
   "race",
+  "night-wake",
+  "spilled-cargo",
+  "tide",
   "bench/idle",
 ].map((name) => resolve("examples", name, "index.html"));
 const config = {

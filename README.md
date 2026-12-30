@@ -88,7 +88,7 @@ The flagship demos follow a rubber duck from a misty mountain tarn through glass
 |:---:|:---:|:---:|
 | [![The floating box](docs/media/demo-pond-floating-box.jpg)<br>The floating box](https://leanentropy.github.io/cozywater/pond-floating-box/) | [![Island shallows](docs/media/demo-lake-shore-sdf.jpg)<br>Island shallows](https://leanentropy.github.io/cozywater/lake-shore-sdf/) | [![Following the current](docs/media/demo-river.jpg)<br>Following the current](https://leanentropy.github.io/cozywater/river/) |
 | [![Hexa Block](docs/media/demo-walls.jpg)<br>Hexa Block](https://leanentropy.github.io/cozywater/walls/) | [![Fast boat](docs/media/demo-boat.jpg)<br>Fast boat](https://leanentropy.github.io/cozywater/boat/) | [![Powerboat race](docs/media/demo-race.jpg)<br>Powerboat race](https://leanentropy.github.io/cozywater/race/) |
-| [![Tide](docs/media/demo-tide.jpg)<br>Tide](https://leanentropy.github.io/cozywater/tide/) | | |
+| [![Night wake](docs/media/demo-night-wake.jpg)<br>Night wake](https://leanentropy.github.io/cozywater/night-wake/) | [![Spilled cargo](docs/media/demo-spilled-cargo.jpg)<br>Spilled cargo](https://leanentropy.github.io/cozywater/spilled-cargo/) | [![Tide](docs/media/demo-tide.jpg)<br>Tide](https://leanentropy.github.io/cozywater/tide/) |
 
 ## 📸 Examples
 

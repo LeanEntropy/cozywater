@@ -4,7 +4,8 @@ import { resolve } from "node:path";
 import { chromium } from "playwright";
 import { preview } from "vite";
 import { checkGpu, checkVendor, expectedGpu } from "../examples/hardware.ts";
-import { checkTide, compareDemos, demos } from "./compare-demos.mjs";
+import { compareDemos, demos } from "./compare-demos.mjs";
+import { checkPixels, checkScene, makesWake, settle, shoreWidth } from "./scene-checks.mjs";
 import { coldProbe, gpuPasses, gpuStartup, measure, waterPasses } from "./waterbench.mjs";
 
 const webgpu = process.argv.includes("--webgpu");
@@ -106,8 +107,8 @@ async function smoke(page, issues) {
       size: [innerWidth, innerHeight],
       ...window.demo.water.debugState(),
     }));
-    assert.equal(state.sources.length > 0, name !== "tide", `${name} wake sources`);
-    if (name === "tide") await checkTide(page);
+    const wakes = makesWake(name);
+    assert.equal(state.sources.length > 0, wakes, `${name} wake sources`);
     if (!ci) {
       console.log(name, state.gpu);
       checkGpu(state.gpu, expected);
@@ -139,6 +140,7 @@ async function smoke(page, issues) {
         }
       }
     }
+    await checkScene(page, name);
     if (webgpu) {
       const device = await page.evaluate(async () => {
         const backend = window.demo.renderer.backend;
@@ -210,7 +212,7 @@ async function smoke(page, issues) {
           });
           assert.equal(result.width, width);
           assert.equal(result.fieldSize, fieldSize);
-          assert.equal(result.active > 0, name !== "tide", `${name} wake map`);
+          assert.equal(result.active > 0, wakes, `${name} wake map`);
           assert(result.colors > 4, `${name} empty mirror`);
           console.log(name, label, result);
         }
@@ -218,7 +220,7 @@ async function smoke(page, issues) {
       assert.deepEqual(issues, []);
       continue;
     }
-    // Exercise both shader variants and the SDF replacement. Tide sets its own SDF resolution.
+    // Exercise both shader variants and the asynchronous SDF replacement.
     for (const [tier, size] of [
       ["High", 256],
       ["Low", 128],
@@ -234,7 +236,7 @@ async function smoke(page, issues) {
             d.quality.mirror === tier
           );
         },
-        [{ High: 1280, Low: 384, Medium: 640 }[tier], name === "tide" ? 256 : size],
+        [{ High: 1280, Low: 384, Medium: 640 }[tier], shoreWidth(name, size)],
       );
       await page.evaluate(
         () =>
@@ -245,25 +247,12 @@ async function smoke(page, issues) {
       );
       assert.equal(contact, tier === "High", `${name} ${tier} contact foam`);
     }
-    // The boat sets out from rest. Look at it once it is fast and has a trail: 5 s in.
-    const boats = name === "boat" || name === "race";
-    if (boats)
-      await page.waitForFunction(() => {
-        const { water } = window.demo;
-        return water.debugState().time > 5 && water.sources.field.foam.rows > 25;
-      });
+    await settle(page, name);
     await page.getByText("Pause", { exact: true }).click();
     const stats = await page.evaluate(pixels);
     console.log(name, state.gpu, state.cold, state.frameRun, state.passes, stats);
     assert.deepEqual(issues, []);
-    assert(stats.error === 0 && stats.deviation > 5 && stats.water > 1000);
-    // The boats have no shore, but foam trails. The thin sheet on the Tide beach is see-through.
-    if (boats) assert(stats.foam > 0, JSON.stringify(stats));
-    else if (name !== "pond-floating-box")
-      assert(
-        stats.foam && (stats.sheet || name === "tide") && stats.shallow && stats.deep,
-        JSON.stringify(stats),
-      );
+    checkPixels(name, stats);
     if (name === "lake-shore-sdf") {
       const samples = await page.evaluate(matchedDepths);
       console.log("Matched bed and opaque geometry", samples);

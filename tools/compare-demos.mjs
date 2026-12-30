@@ -3,7 +3,16 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { checkGpu, checkVendor } from "../examples/hardware.ts";
 
-export const demos = ["pond-floating-box", "lake-shore-sdf", "river", "boat", "race", "tide"];
+export const demos = [
+  "pond-floating-box",
+  "lake-shore-sdf",
+  "river",
+  "boat",
+  "race",
+  "night-wake",
+  "spilled-cargo",
+  "tide",
+];
 
 // Compare displayed sRGB samples, including tone mapping, at identical poses.
 export async function compareDemos(page, base, tier, out, rain = false, expected) {
@@ -103,7 +112,7 @@ export async function compareDemos(page, base, tier, out, rain = false, expected
   writeFileSync(resolve(out, `comparison-${tier}.json`), JSON.stringify(rows, null, 2));
 }
 
-async function pair(images) {
+export async function pair(images) {
   const [left, right] = await Promise.all(
     images.map(async (data) => {
       const im = new Image();
@@ -136,27 +145,4 @@ async function pair(images) {
     mae: total / (width * height * 3),
     pctOver8: (100 * over) / (width * height),
   };
-}
-
-/** The boat of the Tide scene floats at high water and rests on the sand at low water. */
-export async function checkTide(page) {
-  const boat = async (level) => {
-    await page.locator("input[type=range]").fill(String(level));
-    await page.waitForFunction((level) => Math.abs(window.demo.water.level - level) < 0.001, level);
-    await page.waitForTimeout(1500);
-    return page.evaluate(async () => {
-      const { scene, water } = window.demo;
-      const { position } = scene.getObjectByName("dinghy");
-      const { x, y, z } = position;
-      const wave = water.heightAt(x, z);
-      await new Promise((done) => setTimeout(done, 300));
-      return { y, wave, moved: Math.abs(position.y - y) };
-    });
-  };
-  const low = await boat(-0.45),
-    high = await boat(0.05);
-  console.log("Tide boat", { low, high });
-  assert(Math.abs(high.y - high.wave) < 0.12, "The boat does not float");
-  assert(!Number.isFinite(low.wave) && low.moved < 0.002, "The boat does not rest on the sand");
-  assert(high.y - low.y > 0.15, "The tide does not lift the boat");
 }
