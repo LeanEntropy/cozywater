@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { chromium } from "playwright";
 import { preview } from "vite";
 import { checkGpu, checkVendor, expectedGpu } from "../examples/hardware.ts";
-import { compareDemos, demos } from "./compare-demos.mjs";
+import { checkTide, compareDemos, demos } from "./compare-demos.mjs";
 import { coldProbe, gpuPasses, gpuStartup, measure, waterPasses } from "./waterbench.mjs";
 
 const webgpu = process.argv.includes("--webgpu");
@@ -106,7 +106,8 @@ async function smoke(page, issues) {
       size: [innerWidth, innerHeight],
       ...window.demo.water.debugState(),
     }));
-    assert(state.sources.length > 0);
+    assert.equal(state.sources.length > 0, name !== "tide", `${name} wake sources`);
+    if (name === "tide") await checkTide(page);
     if (!ci) {
       console.log(name, state.gpu);
       checkGpu(state.gpu, expected);
@@ -209,7 +210,7 @@ async function smoke(page, issues) {
           });
           assert.equal(result.width, width);
           assert.equal(result.fieldSize, fieldSize);
-          assert(result.active > 0, `${name} empty wake`);
+          assert.equal(result.active > 0, name !== "tide", `${name} wake map`);
           assert(result.colors > 4, `${name} empty mirror`);
           console.log(name, label, result);
         }
@@ -217,7 +218,7 @@ async function smoke(page, issues) {
       assert.deepEqual(issues, []);
       continue;
     }
-    // Exercise both shader variants and the asynchronous SDF replacement.
+    // Exercise both shader variants and the SDF replacement. Tide sets its own SDF resolution.
     for (const [tier, size] of [
       ["High", 256],
       ["Low", 128],
@@ -233,7 +234,7 @@ async function smoke(page, issues) {
             d.quality.mirror === tier
           );
         },
-        [{ High: 1280, Low: 384, Medium: 640 }[tier], size],
+        [{ High: 1280, Low: 384, Medium: 640 }[tier], name === "tide" ? 256 : size],
       );
       await page.evaluate(
         () =>
@@ -256,11 +257,11 @@ async function smoke(page, issues) {
     console.log(name, state.gpu, state.cold, state.frameRun, state.passes, stats);
     assert.deepEqual(issues, []);
     assert(stats.error === 0 && stats.deviation > 5 && stats.water > 1000);
-    // The pond box makes soft ripples without foam. The boats have no shore, but foam trails.
+    // The boats have no shore, but foam trails. The thin sheet on the Tide beach is see-through.
     if (boats) assert(stats.foam > 0, JSON.stringify(stats));
     else if (name !== "pond-floating-box")
       assert(
-        stats.foam > 0 && stats.sheet > 0 && stats.shallow > 0 && stats.deep > 0,
+        stats.foam && (stats.sheet || name === "tide") && stats.shallow && stats.deep,
         JSON.stringify(stats),
       );
     if (name === "lake-shore-sdf") {

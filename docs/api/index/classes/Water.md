@@ -126,6 +126,22 @@
 
 ***
 
+### rebake
+
+> `readonly` **rebake**: () => `Promise`\<`void`\>
+
+Reads the ground, flow and shade again after an edit. The old shore stays until it is done.
+
+#### Returns
+
+`Promise`\<`void`\>
+
+#### Implementation of
+
+`WaterBackend.rebake`
+
+***
+
 ### reflection
 
 > `readonly` **reflection**: [`PlanarReflection`](../../debug/classes/PlanarReflection.md)
@@ -133,6 +149,37 @@
 #### Inherited from
 
 [`WaterRenderer`](WaterRenderer.md).[`reflection`](WaterRenderer.md#reflection)
+
+***
+
+### setLevel
+
+> `readonly` **setLevel**: [`SetLevel`](../type-aliases/SetLevel.md)
+
+Moves the still water to another height (m), over `over` seconds of water time or at once.
+Resolves on arrival or when a later call takes over. Needs a heightmap or mesh shore.
+
+#### Implementation of
+
+`WaterBackend.setLevel`
+
+## Accessors
+
+### level
+
+#### Get Signature
+
+> **get** **level**(): `number`
+
+Height (m) of the still water in the current frame.
+
+##### Returns
+
+`number`
+
+#### Implementation of
+
+`WaterBackend.level`
 
 ## Methods
 

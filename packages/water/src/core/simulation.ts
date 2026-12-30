@@ -2,6 +2,7 @@ import * as T from "three";
 import DistanceWorker from "../bake/distance.worker?worker&inline";
 import { type BakeOptions, loadWaterMaps } from "../bake/index.js";
 import type { WaterEnv } from "../webgl2/waterMaterial.js";
+import type { MovingLevel } from "./movingLevel.js";
 import { WallSet } from "./outline.js";
 import { SWELL, windShelter } from "./params.js";
 import {
@@ -88,17 +89,9 @@ export function mappedFlow(shore?: ShoreOptions) {
 class SurfaceQueries extends WaterQueries {
   direction: (() => [number, number]) | undefined;
   override addBody(body: WaterBody) {
-    return super.addBody(
-      body.id === "water" && this.direction ? { ...body, flowAt: this.direction } : body,
-    );
+    if (body.id === "water" && this.direction) body.flowAt = this.direction;
+    return super.addBody(body);
   }
-}
-function bakeOptions(host: HostOptions, q: QualitySettings): BakeOptions {
-  const shore = host.shore ?? {};
-  const options: BakeOptions = { ...shore, level: host.level ?? 0, density: q.density };
-  if (shore.flow) options.flowScale = shore.flowScale ?? 2;
-  if (!options.worker && typeof Worker !== "undefined") options.worker = () => new DistanceWorker();
-  return options;
 }
 
 /** Significant amplitude (m) of the swell at full strength. */
@@ -118,6 +111,8 @@ export class Simulation {
   private surfFrame = 0;
   /** Wind waves of the current frame, shared by height queries and the surface shader. */
   readonly wind = { amp: 0, dirDeg: 0, shelter: 0 };
+  /** Set once the host moves the level for the first time. */
+  moving: MovingLevel | undefined;
   private transition?: { from: Preset; to: Preset; duration: number; elapsed: number } | undefined;
 
   constructor(readonly host: HostOptions) {
@@ -154,8 +149,24 @@ export class Simulation {
     const { foam } = this.host.shore ?? {};
     return foam === false || foam?.carry === false ? 0 : this.settings.foamMap;
   }
+  /** Height (m) of the still water in the current frame. */
+  get level() {
+    return this.moving?.level ?? this.host.level ?? 0;
+  }
+  bakeOptions(): BakeOptions {
+    const { shore = {} } = this.host;
+    const options: BakeOptions = {
+      ...shore,
+      level: this.level,
+      density: this.settings.density,
+    };
+    if (shore.flow) options.flowScale = shore.flowScale ?? 2;
+    if (!options.worker && typeof Worker !== "undefined")
+      options.worker = () => new DistanceWorker();
+    return options;
+  }
   load() {
-    return loadWaterMaps(this.bounds, bakeOptions(this.host, this.settings));
+    return loadWaterMaps(this.bounds, this.bakeOptions());
   }
   setPreset(preset: PresetInput, { blend = 0 } = {}) {
     const target = configure(preset, this.host.shore ?? {}, this.look);
@@ -169,6 +180,7 @@ export class Simulation {
   advance(dt: number) {
     if (!Number.isFinite(dt) || dt < 0) throw Error("Expected non-negative seconds");
     if (!this.queries.ready) return;
+    this.moveLevel(dt);
     this.time += dt;
     const transition = this.transition;
     if (transition) {
@@ -190,7 +202,14 @@ export class Simulation {
     this.walls.meet((wall) => this.waveSize(wall), dt);
     return true;
   }
-  private readonly beds = new WeakMap<Wall, { depth: number; sd: number }>();
+  private moveLevel(dt: number) {
+    const { moving } = this;
+    if (!moving) return;
+    const { revision } = moving;
+    moving.advance(dt);
+    if (moving.revision !== revision) this.beds = new WeakMap();
+  }
+  private beds = new WeakMap<Wall, { depth: number; sd: number }>();
   /** Size (significant amplitude, m) of the wind waves, swell and surf that reach a wall, in the
    * deepest water beside it. */
   private waveSize(wall: Wall) {

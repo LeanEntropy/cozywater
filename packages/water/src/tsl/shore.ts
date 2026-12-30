@@ -16,6 +16,8 @@ export function shoreline(sim: Simulation, contacts: ReturnType<typeof createCon
     contactMap = texture(tContact.value),
     foam = texture(makeFoamTexture());
   const carry = foamReader(foam);
+  /** Height (m) of the still water. */
+  const level = uniform(sim.level);
   const strength = uniform(0);
   const runLength = uniform(0),
     cycles = uniform(0),
@@ -33,6 +35,7 @@ export function shoreline(sim: Simulation, contacts: ReturnType<typeof createCon
     const { look, time, settings } = sim;
     const s = look.shore;
     const forcing = presetWaves(look, time);
+    level.value = sim.level;
     strength.value = forcing.strength;
     runLength.value = (settings.full ? s.run : Math.min(0.6, s.run)) * strength.value;
     cycles.value = sim.cycles;
@@ -199,6 +202,7 @@ export function shoreline(sim: Simulation, contacts: ReturnType<typeof createCon
   });
   return {
     update,
+    level,
     surf,
     surfClock,
     boreEnergy,

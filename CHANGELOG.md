@@ -10,6 +10,11 @@
 - New example, Powerboat race: one to four fast boats on two crossing loops round simple buoys. The boats raise their bow with speed and lean into turns.
 - Fixed: a boat with a foam trail that was moved to another place in one step left a streak of foam in between, unless its pose gave `vx` and `vz`. Its trail now starts again at the new place.
 - Fixed: on WebGPU old foam stayed in the map of a boat's trail when the host had turned `renderer.autoClear` off.
+- New: a water level that changes while the game runs, for tides, dams, locks and floods, on WebGL2 and WebGPU. `await water.setLevel(1.2, { over: 20 })` moves the water there in 20 seconds. `setLevel(tide(t))` can also be called in every frame. The surface, waterline, shore waves, foam, mirror, obstacles, `Floater` and all height queries change in the same frame. `water.level` is the level right now. It needs a heightmap or mesh shore, or open water. A level that never changes costs nothing and looks as before. See [Moving the water level](docs/shore.md#moving-the-water-level).
+- New: `await water.rebake()` reads the ground again after the terrain was edited. The old shore stays on screen until the new one is ready.
+- New example, Tide: a small harbour where the tide leaves a rowing boat on the sand and lifts it off again, with a slider for the water level.
+- A custom `shore.worker` built for an older version still works. Known limits: all of a water has one level, water bodies from `addBody` keep theirs, and `rebake` does not touch them.
+- A more exact waterline. With a heightmap or mesh shore the distance to the shore now starts where the ground really meets the water, between two samples of the map. Before, it was off by up to half a sample. On an even beach at one sample per metre the error near the shore falls from as much as 0.5 m to about 0.05 m, so foam and run-up follow the sand more closely and lose their steps. On rough ground the gain is smaller. Walls and steps stay as they were, and so do supplied distance grids. Drawing costs the same. Baking takes nearly twice as long, mostly in the worker: about 9 instead of 5 ms for 128 x 128 samples, 100 instead of 60 ms for 512 x 512. A pre-baked file loads as before and keeps its old shoreline until you bake it again, with a `sample` that returns a negative depth on dry land.
 
 ## 0.4.3 (2026-12-28)
 

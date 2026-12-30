@@ -19,7 +19,7 @@ export interface BakeOptions {
   /** Max absolute velocity of one component, in m/s. Also set look.flowSpeed to this value. */
   flowScale?: number;
   shade?: Surface;
-  /** Optional worker entry for the distance transform. Only the mask crosses the boundary. */
+  /** Optional worker entry for the distance transform. The mask and the signed depth cross the boundary. */
   worker?: () => Worker;
 }
 
@@ -76,26 +76,50 @@ export interface DistanceJob {
   mask: Uint8Array<ArrayBuffer>;
   width: number;
   density: number;
+  /** Signed depth (m) of every sample. Places the waterline between the samples. */
+  depth?: Float32Array<ArrayBuffer>;
+  /** Return the finished field (shoreField, 4 bytes a sample) instead of the distance alone. */
+  field?: boolean;
 }
-export function distanceJob({ mask, width, density }: DistanceJob) {
-  return shoreDistance(mask, width, 1 / density);
+export function distanceJob({ mask, width, density, depth, field }: DistanceJob) {
+  const distance = shoreDistance(mask, width, 1 / density, depth);
+  return field ? shoreField(distance, width, density) : distance;
+}
+/** Runs one job at a time in a worker that stays alive. */
+export async function runJob(job: DistanceJob, worker: Worker) {
+  const count = job.mask.length;
+  const result = await new Promise<Uint8Array>((resolve, reject) => {
+    worker.onmessage = (event) => resolve(event.data);
+    worker.onerror = (event) => reject(Error(event.message));
+    worker.onmessageerror = () => reject(Error("Unreadable distance field"));
+    worker.postMessage(job, [job.mask.buffer, ...(job.depth ? [job.depth.buffer] : [])]);
+  });
+  if (!(result instanceof Uint8Array) || ![count, job.field && 4 * count].includes(result.length))
+    throw Error("Invalid distance field");
+  return result;
 }
 async function transform(job: DistanceJob, worker?: Worker) {
   if (!worker) return distanceJob(job);
   try {
-    const count = job.mask.length;
-    const result = await new Promise<Uint8Array>((resolve, reject) => {
-      worker.onmessage = (event) => resolve(event.data);
-      worker.onerror = (event) => reject(Error(event.message));
-      worker.onmessageerror = () => reject(Error("Unreadable distance field"));
-      worker.postMessage(job, [job.mask.buffer]);
-    });
-    if (!(result instanceof Uint8Array) || result.length !== count)
-      throw Error("Invalid distance field");
-    return result;
+    return await runJob(job, worker);
   } finally {
     worker.terminate();
   }
+}
+
+/** Samples per metre that a source is baked at when the quality asks for `density`. */
+export function densityOf(source: ShoreSource | undefined, rect: MapRect, density: number) {
+  if (source && "sdf" in source) return source.width / rect.sizeX;
+  return source && "resolution" in source && source.resolution !== undefined
+    ? 1 / source.resolution
+    : density;
+}
+/** The height of the ground, for sources that know it. */
+export function groundOf(source: ShoreSource, rect: MapRect, density: number) {
+  if ("heightmap" in source) return source.heightmap;
+  if ("mesh" in source)
+    return raster(rect, Array.isArray(source.mesh) ? source.mesh : [source.mesh], density);
+  return undefined;
 }
 
 /** Float SDF values are metres, bytes span range. Positive values are wet.
@@ -105,11 +129,7 @@ export async function loadWaterMaps(rect: MapRect, options: BakeOptions = {}) {
   if (source && "baked" in source)
     return decodeBake(await fetchBake(source.baked), rect, options.density ?? 1);
   const sdf = source && "sdf" in source ? source : undefined;
-  const density = sdf
-    ? sdf.width / rect.sizeX
-    : source && "resolution" in source && source.resolution !== undefined
-      ? 1 / source.resolution
-      : (options.density ?? 1);
+  const density = densityOf(source, rect, options.density ?? 1);
   const w = rect.sizeX * density,
     h = rect.sizeZ * density;
   if (
@@ -127,27 +147,25 @@ export async function loadWaterMaps(rect: MapRect, options: BakeOptions = {}) {
   if (sdf && (sdf.height !== h || sdf.sdf.length !== w * h || !(sdf.range[1] > sdf.range[0])))
     throw Error("Invalid signed distance grid");
   if (!Number.isFinite(flowScale) || flowScale <= 0) throw Error("Invalid flow scale");
-  const ground =
-    source && "heightmap" in source
-      ? source.heightmap
-      : source && "mesh" in source
-        ? raster(rect, Array.isArray(source.mesh) ? source.mesh : [source.mesh], density)
-        : undefined;
+  const ground = source && groundOf(source, rect, density);
   const mask = new Uint8Array(w * h);
+  const signed = new Float32Array(ground ? w * h : 0);
   let i = 0;
   const tex = bakeWaterMap(
     rect,
     w,
     (x, z) => {
-      let depth = ground ? Math.min(MAP_DEPTH_RANGE, level - ground(x, z)) : MAP_DEPTH_RANGE;
+      const below = ground ? level - ground(x, z) : MAP_DEPTH_RANGE;
+      let depth = Math.min(MAP_DEPTH_RANGE, below);
       if (sdf) {
         const raw = sdf.sdf[i] ?? 0;
         depth = sdf.sdf instanceof Uint8Array ? T.MathUtils.lerp(...sdf.range, raw / 255) : raw;
       }
       if (!Number.isFinite(depth)) throw Error("Invalid shore sample");
+      if (ground) signed[i] = below;
       mask[i++] = sdf
         ? Math.round(255 * T.MathUtils.clamp((depth + 4) / 32, 0, 1))
-        : Number(depth >= MAP_DEPTH_RANGE / 510);
+        : Number(depth > 0);
       const [u, v] = options.flow?.(x, z) ?? [0, 0];
       const sun = options.shade?.(x, z) ?? 1;
       if (![u, v, sun].every(Number.isFinite) || Math.max(Math.abs(u), Math.abs(v)) > flowScale)
@@ -156,7 +174,8 @@ export async function loadWaterMaps(rect: MapRect, options: BakeOptions = {}) {
     },
     h,
   );
-  const d = sdf ? mask : await transform({ mask, width: w, density }, options.worker?.());
+  const job = { mask, width: w, density, ...(ground ? { depth: signed } : {}) };
+  const d = sdf ? mask : await transform(job, options.worker?.());
   const shore = new T.DataTexture(shoreField(d, w, density), w, h, T.RGBAFormat);
   shore.magFilter = shore.minFilter = T.LinearFilter;
   shore.needsUpdate = true;

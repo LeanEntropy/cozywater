@@ -1,5 +1,6 @@
 import * as T from "three";
 import type { decodeBake } from "../bake/index.js";
+import { LiveMapCPU, type MovingLevel } from "./movingLevel.js";
 import { shoreAt } from "./shoreDistance.js";
 import { swellHeight } from "./swell.js";
 import {
@@ -35,26 +36,28 @@ export class WaterQueries {
   get ready() {
     return !!this.distance;
   }
-  install({ cpu, shore }: ReturnType<typeof decodeBake>, rect: MapRect) {
+  /** With `moving` the water follows a level that changes. */
+  install(maps: ReturnType<typeof decodeBake>, rect: MapRect, moving?: MovingLevel) {
     if (this.ready) throw Error("Water map already installed");
-    this.addBody({
+    const { shore } = maps;
+    const cpu = moving ? new LiveMapCPU(maps.cpu, moving) : maps.cpu;
+    const body: WaterBody = {
       ...this.base,
       depthAt: (x, z) => cpu.sample(x, z).depth,
       flowAt: (x, z) => {
         const v = cpu.sample(x, z);
         return [v.flowX, v.flowZ];
       },
-    });
+    };
+    if (moving) Object.defineProperty(body, "level", { get: () => moving.level });
+    this.addBody(body);
     const { data, width } = shore.image;
-    this.distance = (x, z) =>
-      shoreAt(data as Uint8Array, width, x - rect.x0, z - rect.z0, rect.sizeX / width, 4);
+    const read = (x: number, z: number, channel: number) =>
+      moving?.shoreAt(x, z, channel) ??
+      shoreAt(data as Uint8Array, width, x - rect.x0, z - rect.z0, rect.sizeX / width, 4, channel);
+    this.distance = (x, z) => read(x, z, 0);
     // The bank curvature in A, decoded like the shaders' bank.w (-1 cove .. 1 headland).
-    this.exposure = (x, z) =>
-      ((shoreAt(data as Uint8Array, width, x - rect.x0, z - rect.z0, rect.sizeX / width, 4, 3) +
-        4) /
-        32) *
-        2 -
-      1;
+    this.exposure = (x, z) => ((read(x, z, 3) + 4) / 32) * 2 - 1;
   }
   /** @hidden The shore map's exposure (-1 sheltered .. 1 exposed) of the base water. */
   exposureAt(x: number, z: number) {

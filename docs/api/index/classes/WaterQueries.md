@@ -112,18 +112,21 @@
 
 ### install()
 
-> **install**(`__namedParameters`, `rect`): `void`
+> **install**(`maps`, `rect`, `moving?`): `void`
+
+With `moving` the water follows a level that changes.
 
 #### Parameters
 
 | Parameter | Type |
 | ------ | ------ |
-| `__namedParameters` | \{ `cpu`: [`WaterMapCPU`](../../bake/classes/WaterMapCPU.md); `shore`: `DataTexture`; `tex`: `DataTexture`; `dispose`(): `void`; \} |
-| `__namedParameters.cpu` | [`WaterMapCPU`](../../bake/classes/WaterMapCPU.md) |
-| `__namedParameters.shore` | `DataTexture` |
-| `__namedParameters.tex` | `DataTexture` |
-| `__namedParameters.dispose` | () => `void` |
+| `maps` | \{ `cpu`: [`WaterMapCPU`](../../bake/classes/WaterMapCPU.md); `shore`: `DataTexture`; `tex`: `DataTexture`; `dispose`(): `void`; \} |
+| `maps.cpu?` | [`WaterMapCPU`](../../bake/classes/WaterMapCPU.md) |
+| `maps.shore` | `DataTexture` |
+| `maps.tex` | `DataTexture` |
+| `maps.dispose` | () => `void` |
 | `rect` | [`MapRect`](../interfaces/MapRect.md) |
+| `moving?` | `MovingLevel` |
 
 #### Returns
 

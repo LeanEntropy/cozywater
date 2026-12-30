@@ -13,11 +13,14 @@ import type { WaterMaterial } from "./waterMaterial.js";
 function bakeBody(b: WaterBody, rect: MapRect, density: number) {
   const width = rect.sizeX * density,
     height = rect.sizeZ * density;
+  const signed = new Float32Array(width * height);
+  let next = 0;
   const map = bakeWaterMap(
     rect,
     width,
     (x, z) => {
       const depth = b.depthAt(x, z);
+      signed[next++] = depth;
       const [flowX, flowZ] = depth > 0 ? b.flowAt(x, z) : [0, 0];
       if (![depth, flowX, flowZ].every(Number.isFinite)) throw Error("Invalid body sample");
       return { depth, flowX, flowZ, sun: 1 };
@@ -25,9 +28,8 @@ function bakeBody(b: WaterBody, rect: MapRect, density: number) {
     height,
   );
   const cpu = WaterMapCPU.fromTexture(map, rect, 0);
-  const mask = new Uint8Array(width * height);
-  for (let i = 0; i < mask.length; i++) mask[i] = Number((cpu.data[4 * i] ?? 0) > 0);
-  const field = shoreField(shoreDistance(mask, width, 1 / density), width, density);
+  const mask = Uint8Array.from(signed, (depth) => Number(depth > 0));
+  const field = shoreField(shoreDistance(mask, width, 1 / density, signed), width, density);
   const shore = new T.DataTexture(field, width, height, T.RGBAFormat);
   shore.magFilter = shore.minFilter = T.LinearFilter;
   shore.needsUpdate = true;
@@ -64,6 +66,7 @@ export class BodyLayers {
   private readonly queries: WaterQueries;
   private readonly layers = new Map<string, Layer>();
   private readonly rect: MapRect;
+  private readonly skyOnly = { value: 0 };
   private source: string;
   constructor(mesh: T.Mesh<T.BufferGeometry, WaterMaterial>, queries: WaterQueries, rect: MapRect) {
     this.root = mesh;
@@ -119,8 +122,6 @@ export class BodyLayers {
         uFlowOn: { value: 0 },
         // The carried foam map follows the shore of the base water only.
         foamRect: { value: new T.Vector4(0, 0, 1, 0) },
-        // A different height cannot reuse the base plane's projection.
-        ...(b.level !== base.level ? { uReflSource: { value: 0 } } : {}),
       },
     });
     const mesh = new T.Mesh(this.root.geometry, mat);
@@ -200,8 +201,12 @@ export class BodyLayers {
     for (const layer of this.layers.values()) apply(layer.mesh.material);
   }
   update() {
+    const base = this.root.material;
     for (const { mesh, body } of this.layers.values()) {
       const mat = mesh.material;
+      // A different height cannot reuse the base plane's projection.
+      const mirror = body.level === base.level ? base.uniforms.uReflSource : this.skyOnly;
+      if (mirror) mat.uniforms.uReflSource = mirror;
       if (mat.defines !== this.root.material.defines) {
         mat.defines = this.root.material.defines;
         mat.needsUpdate = true;

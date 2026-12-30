@@ -13,6 +13,7 @@ const input = [
   "demos/tarn/shallows",
   "demos/tarn/beach",
   "lookdev-shallows",
+  "tide",
   "walls",
   "boat",
   "race",

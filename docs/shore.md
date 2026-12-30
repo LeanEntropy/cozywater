@@ -47,7 +47,30 @@ Depth measures the vertical gap from the water level to the bed. Signed shore di
 
 The engine samples the height function on the host and sends the mask to an inline worker for the distance transform. A browser content policy that blocks blob workers needs a compatible `shore.worker` factory. The [bake API](api/bake/README.md) also accepts a mesh or mesh array, a supplied distance grid or a baked map URL. Mesh sampling uses the highest projected triangle. Vertical faces have no projected area. Explicit terrain resolution is metres per sample, so 0.5 means two samples per metre. Use integer sample counts on both axes.
 
+The waterline lies between the samples of the map: where the ground is even, the depth and slope around it give its place to a few centimetres. At a wall, a step or a sharp bend the samples cannot tell, and the shore stays halfway between the wet and the dry one. For a baked map, let the function you pass to `bakeWaterMaps` return a negative depth above the water to get the same waterline. With 0 there, the shore stays on the samples.
+
 For a supplied SDF, provide `sdf`, `width`, `height` and an increasing `range`. Float values are metres. Bytes span the given range. A supplied field uses a 1:1 depth approximation. Choose a height function if the profile of the submerged bed matters.
+
+## Moving the water level
+
+```ts
+await water.setLevel(water.level);            // while loading: prepare, optional
+await water.setLevel(1.2, { over: 20 });      // a lock fills in 20 seconds
+gate.open();
+
+water.setLevel(0.6 * Math.sin(time / 60));    // or a tide, in every frame
+
+digHole(terrain);
+await water.rebake();                         // the ground changed
+```
+
+`setLevel` takes a height in metres. With `over` the water moves there at an even pace, in seconds of the time you pass to `update`. Without it, the level changes in one step. The promise resolves when the water has arrived, or when a later call takes over. `water.level` is the level right now. The surface, waterline, shore waves, foam, mirror, obstacles, `Floater` and height queries all change together inside `water.update(dt)`.
+
+The depth follows the ground exactly at every level. The distance to the shore is baked in a worker, about every 10 cm of level (up to 50 cm in a fast flood) and ahead of the water, and blended in between. If the next bake is late, the water waits for it instead of showing a wrong shore, and so does the clock of `over`. The first call reads the whole ground again, a few milliseconds at a time, so call `setLevel(water.level)` during loading if the first move must start at once.
+
+This needs a `heightmap` or `mesh` source, whose ground is known above the water too, or open water without a source. With a supplied distance grid or a baked file `setLevel` rejects. `rebake` works with every source, and also reads `flow` and `shade` again. Change the height function or mesh first, and update your own terrain geometry with it. A mesh is read in one go on the main thread. Large ones can take a moment.
+
+All of a water has one level. A water body from `addBody` keeps its own fixed level, and `rebake` does not touch it, so two chambers of a lock cannot rise and fall apart from each other. While the level moves, the water draws one small pass the size of the shore map. At rest it draws nothing extra. The [Tide example](../examples/tide/main.ts) has a slider for the level.
 
 ## What moves
 

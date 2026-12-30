@@ -47,6 +47,7 @@
 - **Wet sand** darkens where the water reached and dries between sets.
 - **Never in lockstep.** Every stretch of shore has its own timing, wave sets and broken crests, so the whole beach never breaks at once.
 - **Foam rings** form around rocks, posts and anything floating.
+- **Tides, locks and floods.** `water.setLevel(1.2, { over: 20 })` raises the water smoothly, and everything that floats goes with it.
 
 **🌊 Surface**
 - Four presets, `pond`, `lake`, `river` and `sea`, with smooth blending between them.
@@ -87,6 +88,7 @@ The flagship demos follow a rubber duck from a misty mountain tarn through glass
 |:---:|:---:|:---:|
 | [![The floating box](docs/media/demo-pond-floating-box.jpg)<br>The floating box](https://leanentropy.github.io/cozywater/pond-floating-box/) | [![Island shallows](docs/media/demo-lake-shore-sdf.jpg)<br>Island shallows](https://leanentropy.github.io/cozywater/lake-shore-sdf/) | [![Following the current](docs/media/demo-river.jpg)<br>Following the current](https://leanentropy.github.io/cozywater/river/) |
 | [![Hexa Block](docs/media/demo-walls.jpg)<br>Hexa Block](https://leanentropy.github.io/cozywater/walls/) | [![Fast boat](docs/media/demo-boat.jpg)<br>Fast boat](https://leanentropy.github.io/cozywater/boat/) | [![Powerboat race](docs/media/demo-race.jpg)<br>Powerboat race](https://leanentropy.github.io/cozywater/race/) |
+| [![Tide](docs/media/demo-tide.jpg)<br>Tide](https://leanentropy.github.io/cozywater/tide/) | | |
 
 ## 📸 Examples
 
