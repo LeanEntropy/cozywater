@@ -140,6 +140,38 @@ See [the race example](../examples/race/main.ts).
 - The map covers up to 56 m. The boat nearest to the camera, or to a textured hull, is always in it. Each further boat joins while the square round all trails stays that small, and leaves above 64 m. A boat outside it has waves but no foam. Trails fade in and out over a quarter of a second.
 - Foam needs a wake slot. Boats without `reserved` compete for the free ones with all other sources, so leave room in `wake.maxSources`.
 
+### Open boats without water inside
+
+The water is one surface, so it also shows inside an open boat whose floor lies below the waterline. An invisible lid keeps it out. The lid writes only depth, after the boat and before the water, and the water behind it is not drawn. This needs no setting in the library and works on WebGL2 and WebGPU. See [the dry boat example](../examples/dry-boat/main.ts).
+
+```js
+// lidGeometry: a surface that closes the opening, just under the rim, facing up.
+const lid = new T.Mesh(lidGeometry, new T.MeshBasicMaterial({ colorWrite: false }));
+lid.renderOrder = 0.5; // the boat is 0, the water 1
+boat.add(lid);
+
+const water = new Water({
+  renderer, scene, camera, bounds: { size: 128 }, preset: "lake",
+  reflection: {
+    onBegin: () => { lid.visible = false; },
+    onEnd: () => { lid.visible = true; }
+  }
+});
+```
+
+- Let the edge of the lid end inside the walls. A gap between lid and wall lets water through, and a lid wider than the hull cuts a hole in the water around it.
+- Keep the side that faces up as the front side, and leave the material one-sided. Otherwise the lid hides water from a camera below it.
+- Leave the boat's own meshes at `renderOrder` 0. Meshes above 0.5 that belong inside the boat are hidden by the lid.
+- Hide the lid while the mirror is drawn, as above. This is a precaution: in our tests the reflection was the same with the lid left in.
+- The water around the hull, its contact foam and the view through the water stay the same.
+
+Limits:
+
+- The camera must be above the lid. From lower inside the boat the water is visible again.
+- Water that rises above the lid is drawn, for example when the boat leans until its rim is under water, or in a wave higher than the rim. The boat then looks flooded on that side.
+- Only solid interiors work. Transparent parts behind the lid, such as a window or glass, disappear, because three.js draws them after it.
+- Effects that read the scene's depth, such as ambient occlusion or depth of field, see the lid instead of the floor.
+
 ## Lighting and reflections
 
 Each update reads the brightest visible directional light, hemisphere and ambient lights, scene background colour and fog. Update these first when animating a day cycle. To override one channel, call `water.setEnvironment({ fogColor: new T.Color(0xc4d2db) })`. A custom sky can supply the complete linear [WaterEnv](api/index/interfaces/WaterEnv.md) through `water.setLighting(env)`. Call `water.setEnvironment("auto")` to clear overrides.

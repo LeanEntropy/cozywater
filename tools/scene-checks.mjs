@@ -109,10 +109,7 @@ export function checkPixels(name, stats) {
   // The thin sheet on the Tide beach is see-through.
   else
     assert(
-      stats.foam > 0 &&
-        (stats.sheet > 0 || name === "tide") &&
-        stats.shallow > 0 &&
-        stats.deep > 0,
+      stats.foam > 0 && (stats.sheet > 0 || name === "tide") && stats.shallow > 0 && stats.deep > 0,
       JSON.stringify(stats),
     );
 }
