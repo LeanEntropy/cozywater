@@ -53,8 +53,6 @@ export function pilot(boat: (typeof boats)[number], time: number) {
     vz: (dz / size) * speed,
     yaw: Math.atan2(dx, dz),
     speed,
-    /** Turns to its right (above 0) or left, in 1/m. */
-    bend: (turn * LONG * WIDE) / size ** 3,
   };
 }
 

@@ -70,10 +70,8 @@ const team = boats.map((plan, i) => {
       const at = pilot(plan, time);
       float.update(at, at.yaw, dt);
       hull.position.set(at.x, float.y, at.z);
-      // The boat leans into its turns.
-      const lean = Math.atan((0.22 * at.speed ** 2 * at.bend) / 9.8);
-      hull.rotation.set(float.pitch, at.yaw, float.roll + lean, "YXZ");
-      trim.update(at.speed, dt);
+      hull.rotation.set(float.pitch, at.yaw, float.roll, "YXZ");
+      trim.update(at.speed, dt, at.yaw);
       trim.apply(hull);
     },
   };
