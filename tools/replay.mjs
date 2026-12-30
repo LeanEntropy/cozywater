@@ -207,7 +207,8 @@ export function summarize(rows) {
     return ms;
   };
   const result = {};
-  for (const kind of new Set(rows.flatMap((row) => Object.keys(row)))) {
+  // A pass that one build never runs still gets its zeros.
+  for (const kind of new Set([...PASSES, ...rows.flatMap((row) => Object.keys(row))])) {
     const draws = rows.map((row) => row[kind]?.[1] ?? 0);
     result[kind] = {
       ...stats(rows.map((row) => time(row, kind))),

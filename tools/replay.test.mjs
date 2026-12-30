@@ -10,10 +10,11 @@ test("a pass is free only when it drew nothing, and a missing timestamp is an er
     { wake: [0.002, 0], surface: [2, 1] },
     { solver: [0.5, 0], surface: [3, 1] },
   ];
-  const { wake, surface, solver, total } = summarize(rows);
+  const { wake, surface, solver, trail, total } = summarize(rows);
   assert.deepEqual(wake, { mean: 1 / 3, median: 0, p95: 1, draws: [0, 1] });
   assert.deepEqual(surface, { mean: 3, median: 3, p95: 4, draws: [1, 1] });
   assert.equal(solver.p95, 0.5);
+  assert.deepEqual(trail, { mean: 0, median: 0, p95: 0, draws: [0, 0] });
   assert.deepEqual(total, { mean: 10.5 / 3, median: 3.5, p95: 5 });
   assert.throws(() => summarize([{ wake: [null, 1] }]), /Missing wake timestamp/);
 });
