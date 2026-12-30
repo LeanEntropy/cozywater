@@ -12,6 +12,7 @@ export const demos = [
   "night-wake",
   "spilled-cargo",
   "tide",
+  "dry-boat",
 ];
 
 // Compare displayed sRGB samples, including tone mapping, at identical poses.

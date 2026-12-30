@@ -215,14 +215,13 @@ export async function prepare(
       }
       if (params.has("probe"))
         Object.assign(window, { demo: { water, renderer, scene, camera, gpu, buffer, probe } });
+      // Deterministic integration for both floating poses and wake history.
+      probe.step = () => {
+        time = (Math.round(time * 20) + 1) * 0.05;
+        move?.(time, 0.05);
+        water.update(0.05);
+      };
       if (params.has("fixed") && params.has("probe")) {
-        // Deterministic integration for both floating poses and wake history.
-        let ticks = 0;
-        probe.step = () => {
-          time = ++ticks * 0.05;
-          move?.(time, 0.05);
-          water.update(0.05);
-        };
         for (let i = 0; i < 40; i++) probe.step();
         paused = true;
       }
