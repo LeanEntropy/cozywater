@@ -1,6 +1,6 @@
 // Pass timing for the replay benchmark (replay-bench.mjs). glRows and gpuRows run inside the demo
 // page. They start the replay, let it warm up and return, for every frame after that, the GPU time
-// (ms) and the draws of each pass: { wake: [ms, draws], ... }.
+// (ms) and the draws of each pass: { wake: [ms, draws], ... }. "cpu" is the time water.update takes.
 export const PASSES = ["solver", "mirror", "wake", "trail", "surface"];
 
 export async function glRows({ warmup, frames }) {
@@ -8,7 +8,7 @@ export async function glRows({ warmup, frames }) {
   const gl = renderer.getContext();
   const timer = gl.getExtension("EXT_disjoint_timer_query_webgl2");
   if (!timer) throw Error("No GPU timer");
-  const { mesh } = water;
+  const { mesh, update } = water;
   const rows = [],
     pending = [],
     undo = [];
@@ -46,6 +46,11 @@ export async function glRows({ warmup, frames }) {
   wrap(water.reflection, "render", "mirror");
   wrap(water.options.sources.field, "render", "wake");
   wrap(water.foamTrail, "render", "trail");
+  water.update = function (dt) {
+    const start = performance.now();
+    update.call(this, dt);
+    if (row) row.cpu = [performance.now() - start, 0];
+  };
   const { onBeforeRender, onAfterRender } = mesh;
   mesh.onBeforeRender = function (...args) {
     if (row) begin("surface");
@@ -87,6 +92,7 @@ export async function glRows({ warmup, frames }) {
     delete probe.before;
     delete probe.after;
     Object.assign(mesh, { onBeforeRender, onAfterRender });
+    delete water.update;
     for (const restore of undo) restore();
   }
   if (problem) throw Error(`Invalid run: ${problem}`);
@@ -95,11 +101,11 @@ export async function glRows({ warmup, frames }) {
 
 // "surface" is the whole render pass that contains the water, and "frame" adds up all passes.
 export async function gpuRows({ warmup, frames }) {
-  const { probe, renderer, scene } = window.demo;
+  const { probe, renderer, scene, water } = window.demo;
   const { backend } = renderer;
   const { device, draw } = backend;
   if (!device.features.has("timestamp-query")) throw Error("No GPU timer");
-  let mesh = window.demo.water?.mesh;
+  let mesh = water?.mesh;
   scene.traverse((o) => {
     if (o.geometry?.userData.segs) mesh ??= o;
   });
@@ -116,8 +122,17 @@ export async function gpuRows({ warmup, frames }) {
     rows = [],
     pending = [];
   let passes,
+    cpu,
     seen = 0,
     problem;
+  // The Tarn pages do not expose their water.
+  const update = water?.update;
+  if (water)
+    water.update = function (dt) {
+      const start = performance.now();
+      update.call(this, dt);
+      cpu = [performance.now() - start, 0];
+    };
   const timed = (original, kind) =>
     function (descriptor = {}) {
       if (!passes) return original.call(this, descriptor);
@@ -175,7 +190,7 @@ export async function gpuRows({ warmup, frames }) {
       };
       probe.after = () => {
         if (!passes) return;
-        const row = {};
+        const row = cpu ? { cpu } : {};
         rows.push(row);
         pending.push(collect(passes, row));
         passes = undefined;
@@ -189,6 +204,7 @@ export async function gpuRows({ warmup, frames }) {
     delete probe.before;
     delete probe.after;
     backend.draw = draw;
+    if (water) delete water.update;
     Object.assign(proto, { beginRenderPass, beginComputePass });
     resolved.destroy();
     querySet.destroy();
@@ -199,10 +215,10 @@ export async function gpuRows({ warmup, frames }) {
 
 /** Mean, median and p95 (ms) of each pass, and its fewest and most draws in a frame. */
 export function summarize(rows) {
-  // Compute passes have no draws. Any other pass is free only if it drew nothing.
+  // Compute passes and the CPU have no draws. Any other pass is free only if it drew nothing.
   const time = (row, kind) => {
     const [ms, draws] = row[kind] ?? [0, 0];
-    if (draws === 0 && kind !== "solver") return 0;
+    if (draws === 0 && kind !== "solver" && kind !== "cpu") return 0;
     if (!Number.isFinite(ms)) throw Error(`Missing ${kind} timestamp`);
     return ms;
   };

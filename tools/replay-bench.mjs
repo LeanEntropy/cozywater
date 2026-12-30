@@ -1,6 +1,7 @@
 // Times two builds of the examples against each other. Both draw the same frames.
 // node tools/replay-bench.mjs --old=<examples/dist> --new=<examples/dist> "--gpu=RTX 3070"
 //   [--scenes=bench/idle,boat] [--renderers=webgl2,webgpu] [--tier=high] [--pairs=6] [--out=<json>]
+//   [--old-query=foam=1 --new-query=foam=4]  settings of the scene that differ between the sides
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -80,7 +81,8 @@ async function compare(page) {
   async function time(build, scene, renderer) {
     const tarn = scene.startsWith("demos/tarn");
     const url = new URL(`${scene}/`, build.server.resolvedUrls.local[0]);
-    const params = { probe: "", replay: "", renderer, [tarn ? "quality" : "tier"]: tier };
+    const params = Object.fromEntries(new URLSearchParams(option(`${build.side}-query`, "")));
+    Object.assign(params, { probe: "", replay: "", renderer, [tarn ? "quality" : "tier"]: tier });
     if (!tarn) Object.assign(params, { hardware: "", ...(expected && { gpu: expected }) });
     url.search = new URLSearchParams(params);
     await page.goto(url.href);
