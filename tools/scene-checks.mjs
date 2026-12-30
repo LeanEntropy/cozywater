@@ -9,6 +9,7 @@ const frames = (page) =>
 /** What only one scene shows, on either renderer. */
 export async function checkScene(page, name) {
   if (name === "night-wake") await checkGlow(page);
+  if (name === "spilled-cargo") await checkAfloat(page);
 }
 
 /** The glow must light up some of a paused picture, and only some. */
@@ -31,6 +32,32 @@ async function checkGlow(page) {
   await page.getByText("Resume", { exact: true }).click();
 }
 
+/** Every piece, however many there are, sits on the surface the water reports. */
+async function checkAfloat(page) {
+  for (const count of [300, 120]) {
+    await page.locator("#count").fill(String(count));
+    await page.waitForTimeout(1500);
+    const { pieces, worst, sources } = await page.evaluate(() => {
+      const { scene, water } = window.demo;
+      let pieces = 0,
+        worst = 0;
+      scene.traverse((mesh) => {
+        if (!mesh.isInstancedMesh) return;
+        for (let i = 0; i < mesh.count; i++) {
+          const [x, y, z] = mesh.instanceMatrix.array.slice(16 * i + 12, 16 * i + 15);
+          worst = Math.max(worst, Math.abs(y - water.heightAt(x, z)));
+          pieces++;
+        }
+      });
+      return { pieces, worst, sources: water.debugState().sources.length };
+    });
+    console.log("Spilled cargo", { pieces, worst, sources });
+    assert.equal(pieces, count);
+    assert(worst < 0.35, "A piece is off the water");
+    assert(sources > 0 && sources <= 8);
+  }
+}
+
 /** Waits until a scene shows what the pixel check looks for. */
 export async function settle(page, name) {
   // The boat sets out from rest. Look at it once it is fast and has a trail: 5 s in.
@@ -44,7 +71,7 @@ export async function settle(page, name) {
 export function checkPixels(name, stats) {
   assert(stats.error === 0 && stats.deviation > 5 && stats.water > 1000, JSON.stringify(stats));
   // Slow objects make soft ripples without foam, so only the shore scenes must show some.
-  if (["pond-floating-box", "night-wake"].includes(name)) return;
+  if (["pond-floating-box", "night-wake", "spilled-cargo"].includes(name)) return;
   // The boat has no shore, but leaves a foam trail.
   if (name === "boat") assert(stats.foam > 0, JSON.stringify(stats));
   else

@@ -16,6 +16,7 @@ const input = [
   "walls",
   "boat",
   "night-wake",
+  "spilled-cargo",
 ].map((name) => resolve("examples", name, "index.html"));
 const config = {
   root: resolve("examples"),
