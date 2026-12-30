@@ -1,13 +1,16 @@
 import * as T from "three";
 import { crate, Model } from "../props";
 
-/** `size` is the free space an item needs around its middle (m), `probe` how far from the middle
- * its height is read. `lift` raises it out of the water. A lower `ease` makes it feel heavier. */
+/** Sizes in metres at scale 1. `size` is the reach of the farthest corner and `probe` how far from
+ * the middle the height is read. `lift` raises the middle out of the water, for an empty piece and
+ * a full one. `ease` is how fast it follows the waves, `tilt` how much of their slope it takes. */
 export const kinds = {
-  crate: { size: 0.78, probe: 0.4, lift: 0.06, ease: 0.11 },
-  barrel: { size: 0.68, probe: 0.42, lift: 0.05, ease: 0.15 },
-  plank: { size: 1.02, probe: 0.6, lift: 0.02, ease: 0.24 },
+  crate: { size: 0.81, probe: 0.4, lift: [0.09, -0.05], ease: 0.09, tilt: 0.8 },
+  barrel: { size: 0.61, probe: 0.42, lift: [0.07, -0.04], ease: 0.14, tilt: 0.9 },
+  plank: { size: 0.97, probe: 0.6, lift: [0.012, 0.004], ease: 0.3, tilt: 1 },
 };
+/** Radius of a barrel at its thickest. */
+export const BARREL = 0.33;
 export type Kind = keyof typeof kinds;
 export interface Item {
   kind: Kind;
@@ -16,6 +19,8 @@ export interface Item {
   home: { x: number; z: number };
   yaw: number;
   scale: number;
+  /** 0 empty to 1 full: a full piece lies deeper and answers the waves later */
+  load: number;
   phase: number;
   tint: T.Color;
 }
@@ -23,7 +28,7 @@ export interface Item {
 /** A barrel on its side, along Z. */
 function barrel() {
   const m = new Model();
-  const radius = (z: number) => 0.33 - 0.27 * z * z;
+  const radius = (z: number) => BARREL - 0.27 * z * z;
   const staves = 14;
   for (let i = 0; i < staves; i++) {
     const outline = Array.from({ length: 7 }, (_, k) => {
@@ -58,11 +63,16 @@ function plank() {
 const crowded = (x: number, z: number) =>
   Math.sin(0.62 * x + 0.9) * Math.sin(0.55 * z - 0.4) + 0.5 * Math.sin(0.31 * (x - z)) > -0.12;
 
-/** Places items one after the other, each as near to the middle as it fits without touching. */
-export function spill(count: number): Item[] {
+/** Room for the small differences in how two neighbours drift. */
+const GAP = 0.6;
+
+/** Places items one after the other, each as near to the middle as it fits. None starts right
+ * behind another as seen from `eye`, which would look like a stack. */
+export function spill(count: number, eye: T.Vector3): Item[] {
   const rand = T.MathUtils.seededRandom;
-  rand(8);
+  rand(67);
   const items: Item[] = [];
+  const seen: { ray: T.Vector3; radius: number }[] = [];
   const total = { crate: 0, barrel: 0, plank: 0 };
   let reach = 2;
   while (items.length < count) {
@@ -76,9 +86,18 @@ export function spill(count: number): Item[] {
       const x = r * Math.cos(turn),
         z = r * Math.sin(turn);
       reach += 0.008;
-      const touches = (o: Item) =>
-        Math.hypot(o.home.x - x, o.home.z - z) < size + kinds[o.kind].size * o.scale + 0.15;
-      if (!crowded(x, z) || items.some(touches)) continue;
+      if (!crowded(x, z)) continue;
+      if (
+        items.some(
+          (o) => Math.hypot(o.home.x - x, o.home.z - z) < size + kinds[o.kind].size * o.scale + GAP,
+        )
+      )
+        continue;
+      const ray = new T.Vector3(x, 0, z).sub(eye);
+      const radius = (0.28 * scale) / ray.length();
+      ray.normalize();
+      if (seen.some((o) => o.ray.distanceTo(ray) < o.radius + radius)) continue;
+      seen.push({ ray, radius });
       const tint = new T.Color().setHSL(0.09, 0.25, 0.72 + 0.28 * rand());
       const yaw = rand() * 2 * Math.PI;
       items.push({
@@ -87,6 +106,7 @@ export function spill(count: number): Item[] {
         home: { x, z },
         yaw,
         scale,
+        load: rand(),
         phase: rand() * 6.3,
         tint,
       });
