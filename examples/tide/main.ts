@@ -68,9 +68,10 @@ await Promise.all([
       water.setLevel(level, { over: Math.abs(level - water.level) / PACE });
     };
     start((time) => {
-      // ?tide lets the water rise and fall on its own.
+      // ?tide lets the water rise and fall on its own. High tide, like the end of the slider, leaves the
+      // top of the big rock dry.
       if (params.has("tide")) {
-        const level = -0.45 * Math.cos((time * Math.PI) / 7);
+        const level = -0.2 - 0.25 * Math.cos((time * Math.PI) / 3.9);
         water.setLevel(level);
         slider.valueAsNumber = level;
       }
