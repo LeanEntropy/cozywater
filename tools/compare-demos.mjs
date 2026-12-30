@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { checkGpu, checkVendor } from "../examples/hardware.ts";
 
-export const demos = ["pond-floating-box", "lake-shore-sdf", "river", "boat"];
+export const demos = ["pond-floating-box", "lake-shore-sdf", "river", "boat", "night-wake"];
 
 // Compare displayed sRGB samples, including tone mapping, at identical poses.
 export async function compareDemos(page, base, tier, out, rain = false, expected) {
@@ -103,7 +103,7 @@ export async function compareDemos(page, base, tier, out, rain = false, expected
   writeFileSync(resolve(out, `comparison-${tier}.json`), JSON.stringify(rows, null, 2));
 }
 
-async function pair(images) {
+export async function pair(images) {
   const [left, right] = await Promise.all(
     images.map(async (data) => {
       const im = new Image();

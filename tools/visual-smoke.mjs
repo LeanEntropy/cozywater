@@ -5,6 +5,7 @@ import { chromium } from "playwright";
 import { preview } from "vite";
 import { checkGpu, checkVendor, expectedGpu } from "../examples/hardware.ts";
 import { compareDemos, demos } from "./compare-demos.mjs";
+import { checkPixels, checkScene, settle } from "./scene-checks.mjs";
 import { coldProbe, gpuPasses, gpuStartup, measure, waterPasses } from "./waterbench.mjs";
 
 const webgpu = process.argv.includes("--webgpu");
@@ -138,6 +139,7 @@ async function smoke(page, issues) {
         }
       }
     }
+    await checkScene(page, name);
     if (webgpu) {
       const device = await page.evaluate(async () => {
         const backend = window.demo.renderer.backend;
@@ -244,25 +246,12 @@ async function smoke(page, issues) {
       );
       assert.equal(contact, tier === "High", `${name} ${tier} contact foam`);
     }
-    // The boat sets out from rest. Look at it once it is fast and has a trail: 5 s in.
-    if (name === "boat")
-      await page.waitForFunction(() => {
-        const { water } = window.demo;
-        return water.debugState().time > 5 && water.sources.field.foam.rows > 25;
-      });
+    await settle(page, name);
     await page.getByText("Pause", { exact: true }).click();
     const stats = await page.evaluate(pixels);
     console.log(name, state.gpu, state.cold, state.frameRun, state.passes, stats);
     assert.deepEqual(issues, []);
-    assert(stats.error === 0 && stats.deviation > 5 && stats.water > 1000);
-    // The pond box makes soft ripples without foam, so only the shore scenes must show some.
-    // The boat has no shore, but leaves a foam trail.
-    if (name === "boat") assert(stats.foam > 0, JSON.stringify(stats));
-    else if (name !== "pond-floating-box")
-      assert(
-        stats.foam > 0 && stats.sheet > 0 && stats.shallow > 0 && stats.deep > 0,
-        JSON.stringify(stats),
-      );
+    checkPixels(name, stats);
     if (name === "lake-shore-sdf") {
       const samples = await page.evaluate(matchedDepths);
       console.log("Matched bed and opaque geometry", samples);

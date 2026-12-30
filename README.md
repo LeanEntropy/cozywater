@@ -86,7 +86,7 @@ The flagship demos follow a rubber duck from a misty mountain tarn through glass
 | [![Pine Island](docs/media/demo-island.jpg)<br>Pine Island](https://leanentropy.github.io/cozywater/island/) | [![Duckling Cove](docs/media/demo-wade.jpg)<br>Duckling Cove](https://leanentropy.github.io/cozywater/demos/wade/) | [![Hello Water](docs/media/demo-hello-water.jpg)<br>Hello Water](https://leanentropy.github.io/cozywater/hello-water/) |
 |:---:|:---:|:---:|
 | [![The floating box](docs/media/demo-pond-floating-box.jpg)<br>The floating box](https://leanentropy.github.io/cozywater/pond-floating-box/) | [![Island shallows](docs/media/demo-lake-shore-sdf.jpg)<br>Island shallows](https://leanentropy.github.io/cozywater/lake-shore-sdf/) | [![Following the current](docs/media/demo-river.jpg)<br>Following the current](https://leanentropy.github.io/cozywater/river/) |
-| [![Hexa Block](docs/media/demo-walls.jpg)<br>Hexa Block](https://leanentropy.github.io/cozywater/walls/) | [![Fast boat](docs/media/demo-boat.jpg)<br>Fast boat](https://leanentropy.github.io/cozywater/boat/) | |
+| [![Hexa Block](docs/media/demo-walls.jpg)<br>Hexa Block](https://leanentropy.github.io/cozywater/walls/) | [![Fast boat](docs/media/demo-boat.jpg)<br>Fast boat](https://leanentropy.github.io/cozywater/boat/) | [![Night wake](docs/media/demo-night-wake.jpg)<br>Night wake](https://leanentropy.github.io/cozywater/night-wake/) |
 
 ## 📸 Examples
 
