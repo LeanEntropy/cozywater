@@ -2,6 +2,7 @@ import { Floater, type FoamTrailOptions, Water } from "cozywater";
 import * as T from "three";
 import { addSky } from "../sky";
 import { prepare } from "../stage";
+import { Trim } from "../trim";
 import { Pilot } from "./course";
 import { boat, HULL } from "./model";
 
@@ -99,6 +100,7 @@ speed.addEventListener("input", show);
 show();
 
 const float = new Floater(water, { points: "quad", radius: 0.8, tilt: 0.6, ease: 0.15 });
+const trim = new Trim({ halfLength: HULL.halfLength });
 const { start, controls } = await host.connect(water);
 controls.maxDistance = 60;
 const aim = new T.Vector3();
@@ -107,6 +109,8 @@ start((_, dt) => {
   float.update(pilot, yaw(), dt);
   hull.position.set(pilot.x, float.y, pilot.z);
   hull.rotation.set(float.pitch, yaw(), float.roll, "YXZ");
+  trim.update(pilot.speed, dt);
+  trim.apply(hull);
   // The view follows a little behind the boat, where the trail is.
   aim.set(pilot.x - 1.6 * Math.cos(pilot.heading), 0, pilot.z - 1.6 * Math.sin(pilot.heading));
   aim.sub(controls.target).multiplyScalar(1 - Math.exp(-dt / 0.55));
