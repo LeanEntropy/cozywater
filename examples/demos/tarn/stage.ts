@@ -56,7 +56,9 @@ export async function stage(params: URLSearchParams) {
   window.addEventListener("resize", resize);
   const backend = gpu ? "WebGPU" : "WebGL2";
   status.textContent = `${quality[0].toUpperCase()}${quality.slice(1)}  /  ${backend}${!gpu && !params.has("renderer") ? " (WebGPU unavailable)" : ""}`;
-  const probe: { before?: (now: number) => void; after?: () => void } = {};
+  const probe: { before?: (now: number) => void; after?: () => void; playing?: boolean } = {};
+  // The benchmark steps one tick a frame, so two builds draw the same frames.
+  const replay = params.has("replay");
   function play(tick: (dt: number, frame: number) => void) {
     const clock = new FilmClock(tick);
     const draw = () => {
@@ -86,7 +88,8 @@ export async function stage(params: URLSearchParams) {
       renderer.setAnimationLoop((now) => {
         probe.before?.(now);
         renderer.info.reset();
-        clock.advance(now);
+        if (!replay) clock.advance(now);
+        else if (probe.playing || !clock.frame) clock.step();
         draw();
         probe.after?.();
       });

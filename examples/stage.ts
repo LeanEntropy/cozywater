@@ -186,9 +186,17 @@ export async function prepare(
     function start(move?: (time: number, dt: number) => void) {
       let last = performance.now(),
         time = 0;
-      const probe: { before?: (now: number) => void; after?: () => void; step?: () => void } = {};
+      const probe: {
+        before?: (now: number) => void;
+        after?: () => void;
+        step?: () => void;
+        playing?: boolean;
+      } = {};
+      // The benchmark steps 1/60 s a frame, so two builds draw the same frames.
+      const replay = params.has("replay");
       function frame(now: number) {
-        const dt = paused ? 0 : Math.max(0, Math.min(0.05, (now - last) / 1000));
+        const real = Math.max(0, Math.min(0.05, (now - last) / 1000));
+        const dt = paused || (replay && !probe.playing) ? 0 : replay ? 1 / 60 : real;
         last = now;
         time += dt;
         probe.before?.(now);
