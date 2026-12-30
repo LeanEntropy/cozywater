@@ -56,6 +56,7 @@ import { shoreline } from "./shore.js";
 import { terrainFilm } from "./swash.js";
 import { opaqueHit, visibilityAt } from "./transmission.js";
 import type { WakeField } from "./wakeField.js";
+import { wakeGlow } from "./wakeGlow.js";
 import { type WallNodes, wallNodes } from "./walls.js";
 
 export function surface(
@@ -715,13 +716,7 @@ export function surface(
       .mul(0.95)
       .add(sun.rgb.mul(L.y.max(0)).mul(0.22).mul(mapped.a))
       .mul(vec3(0.95, 0.97, 1));
-    const sparks = ripple
-      .sample(p.div(1.3).add(clock.mul(0.05)))
-      .a.mul(0.55)
-      .add(ripple.sample(p.div(0.47).sub(clock.mul(0.03))).b.mul(0.45));
-    const wakeLight = glow.rgb
-      .mul(wk.z.min(1))
-      .mul(smoothstep(0.42, 0.8, sparks).mul(0.4).add(0.03));
+    const wakeLight = wakeGlow(p, clock, glow.rgb, wk.z, ripple);
     const foamColor = mix(foamLight, shoreLight.rgb, coverage.shore);
     const torn =
       host.shore?.foam === false
