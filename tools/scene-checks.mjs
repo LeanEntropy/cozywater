@@ -20,14 +20,22 @@ function advance(page, { level, seconds = 0 }) {
       const { probe, water } = window.demo;
       for (let i = 0; i < steps; i++) {
         if (level !== null && Math.abs(water.level - level) < 0.001) return true;
+        const before = water.level;
         probe.step();
-        // Lets the worker hand over the shore of the next level.
-        await new Promise((done) => setTimeout(done, 5));
+        // Water that stands still waits for the worker to hand over the shore of the next level.
+        const waits = level !== null && water.level === before;
+        if (waits || i % 10 === 9) await new Promise((done) => setTimeout(done, 20));
       }
       return level === null;
     },
     [level ?? null, level === undefined ? Math.round(seconds * 20) : 2000],
   );
+}
+
+/** Moves a paused scene on to a time, if it is not there yet. */
+async function reach(page, time) {
+  const now = await page.evaluate(() => window.demo.water.debugState().time);
+  await advance(page, { seconds: Math.max(0, time - now) });
 }
 
 const button = (page, name) => page.getByText(name, { exact: true }).click();
@@ -43,7 +51,7 @@ export async function checkScene(page, name) {
 /** The glow must light up some of a paused picture, and only some. */
 async function checkGlow(page) {
   await button(page, "Pause");
-  await advance(page, { seconds: 4 });
+  await reach(page, 4);
   const shots = [];
   for (const glow of [1, 0, 1]) {
     await page.evaluate((value) => {
@@ -143,7 +151,7 @@ export async function settle(page, name) {
   // The boats set out from rest. Look at them once they are fast and have a trail: 5 s in.
   if (!foamBoats.includes(name)) return;
   await button(page, "Pause");
-  await advance(page, { seconds: 5 });
+  await reach(page, 5.1);
   const rows = await page.evaluate(() => window.demo.water.sources.field.foam.rows);
   assert(rows > 25, `${name} has no foam trail`);
   await button(page, "Resume");
