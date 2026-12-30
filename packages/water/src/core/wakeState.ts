@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { FoamRibbons, type FoamTrail } from "./foamTrail.js";
 import { WakeTrail } from "./wakeTrail.js";
 
-export { MAX_TRAIL, TRAIL_LIFE_S } from "./wakeTrail.js";
+export { MAX_TRAIL, TRAIL_LIFE_S } from "./pathRecorder.js";
 
 export const MAX_FIELD_SOURCES = 8;
 

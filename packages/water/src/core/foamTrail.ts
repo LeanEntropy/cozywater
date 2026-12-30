@@ -1,5 +1,5 @@
 import { MathUtils } from "three";
-import type { TrailPoint } from "./wakeTrail.js";
+import type { TrailPoint } from "./pathRecorder.js";
 
 // Foam trail of a fast boat (addWakeSource `foamTrail`): two ribbons of white water, one from each
 // side of the hull, with open water between them.
