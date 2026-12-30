@@ -107,7 +107,9 @@ async function smoke(page, issues) {
       size: [innerWidth, innerHeight],
       ...window.demo.water.debugState(),
     }));
-    assert(state.sources.length > 0);
+    // Cargo drifts with the water, so it makes no wake.
+    const wakes = name !== "spilled-cargo";
+    assert.equal(state.sources.length > 0, wakes);
     if (!ci) {
       console.log(name, state.gpu);
       checkGpu(state.gpu, expected);
@@ -211,7 +213,7 @@ async function smoke(page, issues) {
           });
           assert.equal(result.width, width);
           assert.equal(result.fieldSize, fieldSize);
-          assert(result.active > 0, `${name} empty wake`);
+          assert.equal(result.active > 0, wakes, `${name} wake map`);
           assert(result.colors > 4, `${name} empty mirror`);
           console.log(name, label, result);
         }

@@ -4,9 +4,9 @@ import { crate, Model } from "../props";
 /** `size` is the free space an item needs around its middle (m), `probe` how far from the middle
  * its height is read. `lift` raises it out of the water. A lower `ease` makes it feel heavier. */
 export const kinds = {
-  crate: { size: 0.78, probe: 0.4, lift: 0.06, ease: 0.11, rings: true },
-  barrel: { size: 0.68, probe: 0.42, lift: 0.05, ease: 0.15, rings: true },
-  plank: { size: 1.02, probe: 0.6, lift: 0.02, ease: 0.24, rings: false },
+  crate: { size: 0.78, probe: 0.4, lift: 0.06, ease: 0.11 },
+  barrel: { size: 0.68, probe: 0.42, lift: 0.05, ease: 0.15 },
+  plank: { size: 1.02, probe: 0.6, lift: 0.02, ease: 0.24 },
 };
 export type Kind = keyof typeof kinds;
 export interface Item {

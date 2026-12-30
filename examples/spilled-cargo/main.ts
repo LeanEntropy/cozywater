@@ -3,10 +3,9 @@ import * as T from "three";
 import { addSky } from "../sky";
 import { prepare } from "../stage";
 import { kinds, meshes, spill } from "./cargo";
-import { type Body, Rings } from "./rings";
 
-// Many crates, barrels and planks on gentle waves. Each has its own Floater, but only the
-// nearest ones make rings. ?count=10 to 300 sets how many there are.
+// Many crates, barrels and planks on gentle waves. Each has its own Floater. A piece that floats
+// freely moves with the water, so none makes a wake. ?count=10 to 300 sets how many there are.
 const MOST = 300;
 const host = await prepare(
   "Spilled cargo",
@@ -40,7 +39,6 @@ water.setPreset({
   // Wind waves alone: a few metres long, they rock small pieces, and each height costs little.
   swell: 0,
   windWaves: 2,
-  wakeFoam: 0,
   deep: "#0c6480",
   shallow: "#38b3a4",
   reflection: 0.4,
@@ -54,7 +52,6 @@ const bodies = items.map((item) => {
   return {
     ...item,
     x: item.home.x,
-    y: 0,
     waited: 0,
     z: item.home.z,
     float: new Floater(water, { points: "quad", radius: probe, tilt: 0.9, ease }),
@@ -76,7 +73,6 @@ function place(body: Floating, time: number, dt?: number) {
   const { float, kind, phase } = body;
   const yaw = body.yaw + 0.35 * Math.sin(0.13 * time + phase);
   float.update(body, yaw, dt);
-  body.y = float.y;
   dummy.position.set(body.x, float.y + kinds[kind].lift * body.scale, body.z);
   dummy.rotation.set(float.pitch, yaw, float.roll);
   dummy.scale.setScalar(body.scale);
@@ -91,10 +87,8 @@ const cost = document.getElementById("cost");
 if (!(input instanceof HTMLInputElement) || !cost) throw Error("Missing controls");
 input.value = params.get("count") ?? "120";
 let afloat: Floating[] = [];
-let ringing: Body[] = [];
 function setCount(count: number) {
   afloat = bodies.slice(0, count);
-  ringing = afloat.filter(({ kind }) => kinds[kind].rings);
   for (const [kind, mesh] of Object.entries(cargo))
     mesh.count = afloat.filter((body) => body.kind === kind).length;
   const output = input?.nextElementSibling;
@@ -103,7 +97,6 @@ function setCount(count: number) {
 input.addEventListener("input", () => setCount(input.valueAsNumber));
 setCount(input.valueAsNumber);
 
-const rings = new Rings(water, { radius: 0.42, strength: 4 });
 const { start, controls } = await host.connect(water);
 controls.maxDistance = 45;
 controls.addEventListener("change", () => sky.position.copy(camera.position));
@@ -124,14 +117,6 @@ start((time, dt) => {
     body.waited = 0;
   }
   for (const mesh of Object.values(cargo)) mesh.instanceMatrix.needsUpdate = true;
-  // Rings go to the pieces between the camera and the point it looks at.
-  const { target } = controls;
-  rings.update(
-    ringing,
-    0.65 * target.x + 0.35 * camera.position.x,
-    0.65 * target.z + 0.35 * camera.position.z,
-    dt,
-  );
   spent += performance.now() - began;
   if (++frames < 60) return;
   cost.textContent = `${(spent / frames).toFixed(2)} ms`;

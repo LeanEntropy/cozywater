@@ -32,7 +32,7 @@ async function checkGlow(page) {
   await page.getByText("Resume", { exact: true }).click();
 }
 
-/** Every piece, however many there are, sits on the surface the water reports. */
+/** Every piece, however many there are, sits on the surface the water reports, and none makes a wake. */
 async function checkAfloat(page) {
   for (const count of [300, 120]) {
     await page.locator("#count").fill(String(count));
@@ -54,7 +54,7 @@ async function checkAfloat(page) {
     console.log("Spilled cargo", { pieces, worst, sources });
     assert.equal(pieces, count);
     assert(worst < 0.35, "A piece is off the water");
-    assert(sources > 0 && sources <= 8);
+    assert.equal(sources, 0);
   }
 }
 
@@ -70,7 +70,7 @@ export async function settle(page, name) {
 
 export function checkPixels(name, stats) {
   assert(stats.error === 0 && stats.deviation > 5 && stats.water > 1000, JSON.stringify(stats));
-  // Slow objects make soft ripples without foam, so only the shore scenes must show some.
+  // Slow and drifting objects make no foam, so only the shore scenes must show some.
   if (["pond-floating-box", "night-wake", "spilled-cargo"].includes(name)) return;
   // The boat has no shore, but leaves a foam trail.
   if (name === "boat") assert(stats.foam > 0, JSON.stringify(stats));
