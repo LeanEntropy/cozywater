@@ -245,3 +245,36 @@ npm run build
 npm run bench -- --tier=medium --out=results
 npm run bench -- --webgpu --tier=medium --out=results
 ```
+
+## Changes since 0.4.3 on an RTX 3070
+
+NVIDIA GeForce RTX 3070 Laptop GPU, driver 555.97, Chrome on Windows, 2026-12-30, High. This is another machine and another method than in the T1200 tables above, so the numbers cannot be compared with them.
+
+`tools/replay-bench.mjs` drew the same frames with the old and the new build in six pairs of runs, at a drawing size of 2380×1161 and without the display's frame limit. Each change was compared with the build before it. The numbers are mean GPU times in ms, averaged over the pairs. In every row the new build was faster in all six pairs.
+
+| Change | Scene | Before | After | Saved |
+|:---|:---|---:|---:|---:|
+| WebGL2 wake pass, skipped without wakes | Idle water | 0.040 | 0.000 | 0.040 |
+| WebGPU water pass, no spark reads without glow | Idle water | 2.139 | 2.105 | 0.035 |
+| WebGPU water pass, no spark reads without glow | Boat | 2.131 | 2.099 | 0.032 |
+| WebGPU water pass, no spark reads without glow | Lake | 2.787 | 2.764 | 0.023 |
+| WebGPU water pass, no spark reads without glow | Pond | 2.103 | 2.087 | 0.016 |
+| WebGPU water pass, no spark reads without glow | River | 1.069 | 1.055 | 0.014 |
+| WebGPU water pass, no spark reads without glow | Island | 2.468 | 2.465 | 0.004 |
+| WebGPU water pass, no foam reads without foam | Idle water | 2.105 | 2.044 | 0.062 |
+| WebGPU water pass, no foam reads without foam | Boat | 2.103 | 2.066 | 0.036 |
+| WebGPU water pass, no foam reads without foam | Lake | 2.765 | 2.685 | 0.080 |
+| WebGPU water pass, no foam reads without foam | Pond | 2.090 | 2.036 | 0.053 |
+| WebGPU water pass, no foam reads without foam | River | 1.055 | 1.053 | 0.002 |
+| WebGPU water pass, no foam reads without foam | Island | 2.464 | 2.359 | 0.105 |
+
+Golden Beach has no result: the GPU overheated during its runs, and the times of the old build alone varied by 33%.
+
+Height queries on the CPU, median time of one call in Node. The steps were made and measured one after the other.
+
+| Step | Call | Before (ns) | After (ns) |
+|:---|:---|---:|---:|
+| Swell | Sea `heightAt` | 2108 | 1422 |
+| Depth and current | Lake `heightAt` | 465 | 369 |
+| Depth and current | River `heightAt` | 543 | 395 |
+| `Floater` | Lake `update` | 2509 | 2052 |
